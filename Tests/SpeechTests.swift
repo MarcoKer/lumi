@@ -183,7 +183,7 @@ struct SpeechTests {
         let titles = Set(LightCommandEntity.all(in: config).map(\.title))
         for title in [
             "im Wohnzimmer dimmen", "im Wohnzimmer an und wärmer", "im Schlafzimmer an und gemütlich", "im Wohnzimmer an und rot", "im Wohnzimmer aus",
-            "im Wohnzimmer bläulicher", "im Wohnzimmer Gemütlich", "im Wohnzimmer ausmachen", "im Wohnzimmer wärmer und dunkler", "im Wohnzimmer ganz hell",
+            "im Wohnzimmer bläulicher", "im Wohnzimmer Gemütlich", "im Wohnzimmer normal", "im Wohnzimmer Lesen", "im Wohnzimmer ausmachen", "im Wohnzimmer wärmer und dunkler", "im Wohnzimmer ganz hell",
             "Wohnzimmer dimmen", "dimmen", "aus", "wärmer", "überall aus", "Stehlampe an",
         ] { #expect(titles.contains(title), "\(title) fehlt") }
     }

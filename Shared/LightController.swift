@@ -79,13 +79,15 @@ enum LightPlanner {
         }
 
         // Pro Lampe einen gemeinsamen Wert, damit mehrere Birnen in einer Lampe gleich aussehen.
+        var looks: [PresetScene.Look] = []
+        if case .preset(let scene) = action { looks = scene.looks(for: affected, in: config) }
         let steps = affected.enumerated().flatMap { index, lamp -> [LightPlan.Step] in
             let current = LightSummary(lamps: [lamp], states: states)
             return config.bulbs(of: lamp).compactMap { bulb in
                 let commands: [BulbCommand]
                 switch action {
-                case .preset(let scene):
-                    commands = supported(scene.looks[index % scene.looks.count], by: bulb)
+                case .preset:
+                    commands = supported(looks[index], by: bulb)
                 case .effect(let name):
                     commands = (config.effects[bulb.sku] ?? []).filter { $0.name == name }.prefix(1).map { .effect($0) }
                 default:

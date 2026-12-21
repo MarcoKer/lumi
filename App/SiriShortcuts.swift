@@ -13,7 +13,8 @@ struct SpokenWish: Hashable {
     }
 
     init(_ action: LightAction) {
-        words = action == .dim ? "dimmen" : action == .brightness(100) ? "ganz hell" : action == .brightness(10) ? "ganz dunkel" : action.title
+        words = action == .dim ? "dimmen" : action == .brightness(100) ? "ganz hell" : action == .brightness(10) ? "ganz dunkel"
+            : action == .preset(.daily) ? "normal" : action.title
         actions = [action]
     }
 

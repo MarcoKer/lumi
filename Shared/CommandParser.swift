@@ -272,7 +272,8 @@ private struct Words {
         if starts("film", "kino", "fernseh") || has("netflix", "serie") { return .preset(.film) }
         if starts("gemütlich", "kuschel") { return .preset(.cozy) }
         if starts("romant", "candlelight") { return .preset(.romance) }
-        if starts("konzentr", "lesen", "leselicht", "arbeit", "lernen") { return .preset(.focus) }
+        if starts("konzentr", "arbeit", "lernen") { return .preset(.focus) }
+        if starts("lesen", "leselicht") { return .preset(.read) }
         if starts("sonnenuntergang", "abendrot") { return .preset(.sunset) }
         if starts("nachtlicht") { return .preset(.night) }
         // Vor den Effekten, sonst wird „weniger bunt“ zum Regenbogen.
@@ -290,7 +291,8 @@ private struct Words {
         if starts("kaltweiß", "kaltweiss", "tageslicht", "kaltes", "kalt") { return .coldWhite }
         for word in words { if let color = Self.color(word) { return color } }
         if let color = likeness() { return color }
-        if starts("weiß", "weiss", "neutral") || has("normal", "normales") { return .white }
+        if starts("weiß", "weiss", "neutral") { return .white }
+        if starts("alltag", "standard") || has("normal", "normales", "normale") { return .preset(.daily) }
         return nil
     }
 

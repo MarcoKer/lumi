@@ -128,9 +128,44 @@ struct PlannerTests {
     @Test func presetAlternatesBetweenLampsAndTurnsThemOn() throws {
         let plan = try LightPlanner.plan(.preset(.film), target: room("Wohnzimmer", in: config), config: config, states: [:])
         let commands = Dictionary(uniqueKeysWithValues: plan.steps.map { ($0.bulb.id, $0.commands) })
-        #expect(commands["demo-1"] == [.power(true), .rgb(0x5B2BFF), .brightness(25)])
+        #expect(commands["demo-1"] == [.power(true), .kelvin(2700), .brightness(8)], "Die Deckenlampe blendet beim Film nicht")
         #expect(commands["demo-1"] == commands["demo-3"])
-        #expect(commands["demo-4"] == [.power(true), .kelvin(2700), .brightness(12)])
+        #expect(commands["demo-4"] == [.power(true), .rgb(0x5B2BFF), .brightness(25)])
+        let bedroom = try LightPlanner.plan(.preset(.sunset), target: room("Schlafzimmer", in: config), config: config, states: [:])
+        #expect(Set(bedroom.steps.map(\.commands)).count == bedroom.steps.count, "Ohne Deckenlampe reihum verschieden")
+    }
+
+    /// Zweimal dieselbe Deckenlampe, einmal im Wohnzimmer und einmal ohne Raum als „Office“.
+    @Test func presetsFitTheRoom() throws {
+        var config = HomeConfig()
+        let living = Room(name: "Wohnzimmer")
+        config.rooms = [living]
+        config.bulbs = ["Ceiling Light", "Office"].map { Bulb(id: $0, sku: "H60A1", name: $0, kelvinMin: 2200) }
+        config.lamps = [Lamp(name: "Ceiling Light", bulbIDs: ["Ceiling Light"], roomID: living.id), Lamp(name: "Office", bulbIDs: ["Office"])]
+        func light(_ scene: PresetScene, _ target: LightTarget) throws -> [BulbCommand] {
+            try #require(LightPlanner.plan(.preset(scene), target: target, config: config, states: [:]).steps.first).commands.dropFirst().map { $0 }
+        }
+        let office = LightTarget.lamp(config.lamps[1].id)
+        #expect(try light(.daily, .room(living.id)) == [.kelvin(2700), .brightness(70)])
+        #expect(try light(.daily, office) == [.kelvin(4000), .brightness(80)])
+        #expect(try light(.film, .room(living.id)) == [.kelvin(2200), .brightness(8)])
+        #expect(try light(.cozy, .room(living.id)) == [.kelvin(2300), .brightness(35)])
+        #expect(try light(.read, .room(living.id)) == [.kelvin(2900), .brightness(100)])
+        #expect(try light(.focus, office) == [.kelvin(4300), .brightness(100)])
+        #expect(try light(.night, office) == [.rgb(0xFF5A14), .brightness(2)])
+
+        // Ein Raum „Büro“ zählt mehr als der Name der Lampe.
+        config.rooms.append(Room(name: "Büro"))
+        config.lamps[0].roomID = config.rooms[1].id
+        #expect(try light(.daily, .room(config.rooms[1].id)) == [.kelvin(4000), .brightness(80)])
+        config.lamps[1].roomID = living.id
+        #expect(try light(.daily, .room(living.id)) == [.kelvin(2700), .brightness(70)])
+
+        let parser = CommandParser(config: config)
+        #expect(parser.parse("mach im Büro normales Licht") == .init(target: .room(config.rooms[1].id), action: .preset(.daily)))
+        #expect(parser.parse("Licht im Wohnzimmer zum Lesen")?.action == .preset(.read))
+        #expect(parser.parse("Licht zum Arbeiten")?.action == .preset(.focus))
+        #expect(parser.parse("mach weißes Licht")?.action == .white)
     }
 
     @Test func customSceneRestoresExactly() throws {

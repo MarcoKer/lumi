@@ -195,7 +195,7 @@ enum LightAction: Hashable, Sendable {
         case .brightness(10): ["ganz dunkel", "auf 10 Prozent"]
         case .brightness(let value): ["auf \(value) Prozent"]
         case .warmWhite: ["warm", "warmes Licht"]
-        case .white: ["normal", "weißes Licht"]
+        case .white: ["weißes Licht"]
         case .tint(let color, let amount) where amount > 0: color.comparativeSynonyms
         case .saturation(let amount): amount > 0 ? ["intensiver", "satter"] : ["pastelliger", "zarter"]
         case .color(.lila): ["violett"]

@@ -38,7 +38,7 @@ private struct Wish {
     // Benannte Farben statt Zahlen: Farbwerte mischt das kleine Modell nicht zuverlässig.
     @Guide(description: "Was mit dem Licht passieren soll", .anyOf([
         "an", "aus", "heller", "dunkler", "ganz hell", "gedimmt", "wärmer", "kälter",
-        "gemütlich", "romantisch", "Filmabend", "konzentriert", "Sonnenuntergang", "Nachtlicht", "warmweiß", "weiß",
+        "gemütlich", "romantisch", "Filmabend", "konzentriert", "lesen", "normal", "Sonnenuntergang", "Nachtlicht", "warmweiß", "weiß",
         "rot", "dunkelrot", "orange", "gelb", "gold", "grün", "hellgrün", "dunkelgrün", "mint", "türkis", "hellblau", "blau", "dunkelblau",
         "lila", "lavendel", "flieder", "pink", "rosa", "koralle", "pfirsich", "magenta", "kräftiger", "blasser",
     ]))

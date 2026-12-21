@@ -92,7 +92,8 @@ Was Siri an Lumi weitergegeben hat, steht im Govee-Protokoll in den Einstellunge
 
 ## Szenen, Effekte und Timer
 
-- **Szenen**: sechs fertige Stimmungen. „Licht sichern“ speichert das aktuelle Licht als eigene Szene, lange drücken löscht sie.
+- **Szenen**: acht fertige Stimmungen. „Alltag“ ist im Wohnzimmer warm (2700 K) und im Büro neutral (4000 K), „Filmabend“ macht
+  Deckenlampen ganz dunkel und warm. „Licht sichern“ speichert das aktuelle Licht als eigene Szene, lange drücken löscht sie.
 - **Govee-Effekte**: erscheinen in der Raumansicht, wenn Govee welche für eure Birnen meldet.
 - **Einschlaf-Timer** (Mond oben rechts im Raum): wird in kleinen Schritten dunkler und wärmer und geht dann aus, auch bei
   gesperrtem iPhone. Schaltest du zwischendurch selbst, rechnet der Timer von da weiter. Beim nächsten Einschalten leuchtet die

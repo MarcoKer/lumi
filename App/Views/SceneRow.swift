@@ -59,7 +59,7 @@ struct SceneRow: View {
             VStack(alignment: .leading) {
                 Image(systemName: symbol).font(.title3)
                 Spacer()
-                Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
             }
             .sceneTile()
             .foregroundStyle(foreground)
