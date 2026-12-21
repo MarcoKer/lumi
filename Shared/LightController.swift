@@ -22,7 +22,8 @@ struct LightPlan: Sendable {
 }
 
 enum LightPlanner {
-    private static let levels = [1, 5, 10, 20, 35, 50, 70, 85, 100]
+    /// Jede Stufe etwa ein Drittel weniger Licht: So sieht man „dunkler“ auch bei 100 Prozent sofort, und unten bleibt es fein.
+    private static let levels = [1, 2, 4, 7, 12, 20, 30, 45, 65, 100]
     private static let kelvinStep = 700
 
     /// „Dimmen“ soll man sofort sehen, eine einzelne Stufe reicht dafür nicht.

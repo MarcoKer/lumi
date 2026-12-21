@@ -112,7 +112,7 @@ struct SpeechTests {
 
     @Test func dimmingIsClearlyVisible() {
         #expect(LightPlanner.dimmed(100) == 35 && LightPlanner.dimmed(40) == 14 && LightPlanner.dimmed(6) == 5 && LightPlanner.dimmed(nil) == 30)
-        #expect(LightPlanner.stepped(20, by: 3) == 70 && LightPlanner.stepped(100, by: -3) == 50 && LightPlanner.stepped(100, by: 3) == 100)
+        #expect(LightPlanner.stepped(20, by: 3) == 65 && LightPlanner.stepped(100, by: -3) == 30 && LightPlanner.stepped(100, by: 3) == 100)
     }
 
     /// Rechnet den Wunsch für die Stehlampe aus.
@@ -160,7 +160,7 @@ struct SpeechTests {
     @Test func saturationChangesOnlyIntensity() throws {
         let pastel = BulbState(isOn: true, brightness: 50, rgb: 0x8080FF)
         #expect(try rgb(command(.saturation(30), from: pastel)).red < 0x60 && rgb(command(.saturation(-30), from: pastel)).red > 0xB0)
-        #expect(try command(.saturation(30), from: BulbState(isOn: true, brightness: 50, kelvin: 2700)) == .brightness(70))
+        #expect(try command(.saturation(30), from: BulbState(isOn: true, brightness: 50, kelvin: 2700)) == .brightness(65))
     }
 
     @Test func cozyUsesWarmestWhiteOfEachLamp() throws {

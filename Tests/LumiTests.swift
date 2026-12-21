@@ -94,7 +94,7 @@ struct PlannerTests {
             "demo-3": BulbState(isOn: false, brightness: 10),
         ]
         let plan = try LightPlanner.plan(.brighter, target: room("Wohnzimmer", in: config), config: config, states: states)
-        #expect(plan.steps.map(\.commands) == [[.brightness(70)], [.brightness(70)], [.power(true), .brightness(70)]])
+        #expect(plan.steps.map(\.commands) == [[.brightness(65)], [.brightness(65)], [.power(true), .brightness(65)]])
     }
 
     /// „Um 5 Prozent höher“ zählt Prozentpunkte, bleibt zwischen 1 und 100 und macht beim Dimmen nichts an.
@@ -213,7 +213,8 @@ struct PlannerTests {
     @Test func ladderHasNoDeadEnds() {
         #expect(LightPlanner.brighter(100) == 100)
         #expect(LightPlanner.dimmer(1) == 1)
-        #expect(LightPlanner.dimmer(100) == 85)
+        #expect(LightPlanner.dimmer(100) == 65, "Ein Schritt von ganz hell muss sichtbar sein")
+        #expect(LightPlanner.stepped(100, by: -3) == 30 && LightPlanner.stepped(12, by: 2) == 30)
     }
 }
 
@@ -230,9 +231,9 @@ struct ControllerTests {
         let controller = makeController()
         let config = store.loadConfig()
         #expect(try await controller.run(.on, on: room("Wohnzimmer", in: config)) == "Wohnzimmer ist jetzt an.")
-        #expect(try await controller.run(.brighter, on: .automatic) == "Alle Lampen sind jetzt auf 70 Prozent.")
+        #expect(try await controller.run(.brighter, on: .automatic) == "Alle Lampen sind jetzt auf 65 Prozent.")
         let states = store.loadStates()
-        #expect(states["demo-1"]?.brightness == 70 && states["demo-4"]?.brightness == 70)
+        #expect(states["demo-1"]?.brightness == 65 && states["demo-4"]?.brightness == 65)
         #expect(states["demo-7"]?.isOn != true)
     }
 
