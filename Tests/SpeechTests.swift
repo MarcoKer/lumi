@@ -74,6 +74,9 @@ struct SpeechTests {
         ("Wohnzimmer, Küche und Schlafzimmer an", "Wohnzimmer:on Küche:on Schlafzimmer:on"),
         ("alles aus außer Schlafzimmer", "Wohnzimmer:off Küche:off"),
         ("mach alles aus bis auf die Stehlampe", "Deckenlampe:off Schlafzimmer:off Küche:off"),
+        ("mach das Licht im Wohnzimmer an und wärmer", "Wohnzimmer:on Wohnzimmer:warmer"),
+        ("Licht im Schlafzimmer an, rot und auf 20 Prozent", "Schlafzimmer:on Schlafzimmer:color:rot Schlafzimmer:bri:20"),
+        ("Wohnzimmer wärmer und etwas dunkler", "Wohnzimmer:warmer Wohnzimmer:dimmer"), ("Licht im Wohnzimmer dimmen", "Wohnzimmer:dim"),
         // Zeiten
         ("mach das Wohnzimmer in einer Viertelstunde aus", "Wohnzimmer:off@15"), ("in anderthalb Stunden alles aus", "alles:off@90"),
         ("in zwanzig Minuten Licht aus", "-:off@20"),
@@ -173,14 +176,44 @@ struct SpeechTests {
         #expect(await controller.status(of: room("Küche", in: config)) == "Küche ist aus.")
     }
 
+    /// Was mit Siri direkt gehen muss, steht wörtlich in der Liste. Auf Synonyme ist kein Verlass.
+    @Test func everydaySiriSentencesAreRegistered() {
+        var config = config
+        config.rooms.removeAll { $0.name == "Küche" }
+        let titles = Set(LightCommandEntity.all(in: config).map(\.title))
+        for title in [
+            "im Wohnzimmer dimmen", "im Wohnzimmer an und wärmer", "im Schlafzimmer an und gemütlich", "im Wohnzimmer an und rot", "im Wohnzimmer aus",
+            "im Wohnzimmer bläulicher", "im Wohnzimmer Gemütlich", "im Wohnzimmer ausmachen", "im Wohnzimmer wärmer und dunkler", "im Wohnzimmer ganz hell",
+            "Wohnzimmer dimmen", "dimmen", "aus", "wärmer", "überall aus", "Stehlampe an",
+        ] { #expect(titles.contains(title), "\(title) fehlt") }
+    }
+
+    @Test func commandIDsSurviveAndOldOnesStillWork() throws {
+        for entity in LightCommandEntity.all(in: config) {
+            let copy = try #require(LightCommandEntity(id: entity.id, config: config))
+            #expect(copy.id == entity.id && copy.title == entity.title && copy.commands == entity.commands)
+        }
+        let living = room("Wohnzimmer", in: config)
+        let old = try #require(LightCommandEntity(id: "\(living.id)|color:rot", config: config))
+        #expect(old.title == "im Wohnzimmer rot" && old.commands == [.init(target: living, action: .color(.rot))])
+    }
+
+    @Test func switchingOnWithWishGivesClearResult() {
+        let living = room("Wohnzimmer", in: config), kitchen = room("Küche", in: config)
+        let settled = CommandParser.settled([.init(target: living, action: .on), .init(target: living, action: .warmer), .init(target: kitchen, action: .warmer)])
+        #expect(settled.map(\.action) == [.on, .warmWhite, .warmer])
+        #expect(["Küche", "Flur", "Dachterrasse", "Balkon", "Speisekammer"].map { Room(name: $0).spokenPlace }
+            == ["in der Küche", "im Flur", "auf der Dachterrasse", "auf dem Balkon", "in der Speisekammer"])
+    }
+
     /// iOS lernt höchstens 1000 Sätze: Muster mal Befehle, dazu die Raummuster und feste Sätze.
     @Test func phraseBudgetHoldsForLargeHomes() {
         var config = config
         for index in 0..<8 { config.rooms.append(Room(name: "Zimmer \(index)")) }
         let commands = LightCommandEntity.all(in: config)
-        #expect(commands.count * 7 + (config.rooms.count + 1) * 3 + 20 <= 1000)
+        #expect(commands.count * 4 + (config.rooms.count + 1) * 3 + 20 <= 1000)
         for room in config.rooms {
-            for action in ["on", "off", "dim"] { #expect(commands.contains { $0.id == "room:\(room.id.uuidString)|\(action)" }) }
+            for wish in ["an", "aus", "dimmen", "wärmer"] { #expect(commands.contains { $0.title == "\(room.spokenPlace) \(wish)" }) }
         }
         #expect(Set(commands.map(\.id)).count == commands.count)
     }

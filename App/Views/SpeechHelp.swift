@@ -9,7 +9,7 @@ struct SpeechHelp: View {
     @State private var isWorking = false
 
     private let examples = [
-        "Wohnzimmer dimmen", "Mach es viel heller", "Wohnzimmer rot und Küche aus", "Alles aus außer Schlafzimmer",
+        "Wohnzimmer an und wärmer", "Wohnzimmer dimmen", "Mach es viel heller", "Wohnzimmer rot und Küche aus", "Alles aus außer Schlafzimmer",
         "Mir ist zu hell", "Wohnzimmer etwas bläulicher", "Farbe kräftiger", "Mach es gemütlich", "In einer Viertelstunde aus", "Was ist noch an?",
     ]
 
@@ -37,6 +37,10 @@ struct SpeechHelp: View {
                     }
                     .tint(.primary)
                 }
+            }
+
+            Section("Fragt Siri „Lumi oder Home“?") {
+                Text("Das entscheidet Siri, keine App kann es festlegen. Sag dann „Lumi“ statt „Licht“, zum Beispiel „Lumi, Wohnzimmer dimmen“. Benutzt du Apple Home gar nicht, kannst du das Zuhause in der Home-App auch entfernen.")
             }
 
             Section {

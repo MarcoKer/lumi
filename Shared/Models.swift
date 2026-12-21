@@ -43,6 +43,17 @@ struct Room: Codable, Hashable, Identifiable, Sendable {
     var id = UUID()
     var name: String
     var symbol = "sofa.fill"
+
+    /// „im Wohnzimmer“, „in der Küche“, „auf dem Balkon“
+    var spokenPlace: String {
+        let word = name.lowercased(with: Locale(identifier: "de_DE"))
+        func ends(_ endings: String...) -> Bool { endings.contains { word.hasSuffix($0) } }
+        if ends("terrasse", "galerie", "veranda", "empore") { return "auf der \(name)" }
+        if ends("balkon", "dachboden", "speicher") { return "auf dem \(name)" }
+        let isFeminine = ends("küche", "diele", "garage", "werkstatt", "toilette", "kammer", "ecke", "stube", "halle", "lounge",
+                              "bibliothek", "sauna", "wohnung", "nische", "waschküche", "bar")
+        return "\(isFeminine ? "in der" : "im") \(name)"
+    }
 }
 
 struct BulbState: Codable, Hashable, Sendable {

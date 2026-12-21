@@ -61,7 +61,8 @@ dafür die Datei einfach noch mal schicken.
 | „Dimm das Licht im Schlafzimmer“ | deutlich dunkler |
 | „Mach das Licht im Wohnzimmer bläulicher“, „… kräftiger“ | verschiebt die Farbe, auch „weniger rot“ oder „blasser“ |
 | „Mach das Licht im Wohnzimmer gemütlich“ | sehr warmes, gedimmtes Licht |
-| „Lumi Wohnzimmer an“, „Mach Wohnzimmer an mit Lumi“ | dasselbe mit dem App-Namen |
+| „Licht im Wohnzimmer dimmen“, „Mach das Licht im Wohnzimmer an und wärmer“ | andere Reihenfolge, auch verkettet |
+| „Lumi Wohnzimmer dimmen“ | dasselbe mit dem App-Namen |
 | „Mach Lumi Filmabend“, „Lumi Schlafzimmer Nachtlicht“ | Szene, auch eigene per Namen |
 | „Gute Nacht Lumi“ | alles aus |
 | „Schick ein Herz mit Lumi“ | Lampe pulsiert rosa |
@@ -84,6 +85,8 @@ Ganz ohne „Licht“ und „Lumi“ („Hey Siri, Wohnzimmer rot“) gibt es zw
 
 Heißt ein Raum in Apple Home genauso wie in Lumi, nimmt Siri Sätze mit diesem Raum selbst an. Dann entweder die Lampe dort
 hinzufügen oder den Raum in der Home-App löschen, wenn er leer ist.
+
+Fragt Siri, ob es Lumi oder Home nehmen soll, hilft der Name „Lumi“ im Satz. Festlegen kann eine App das nicht.
 
 Was Siri an Lumi weitergegeben hat, steht im Govee-Protokoll in den Einstellungen.
 

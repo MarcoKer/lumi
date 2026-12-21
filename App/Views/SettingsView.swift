@@ -161,8 +161,8 @@ private struct SiriSection: View {
         Section {
             Text("„Hey Siri, Licht aus“")
             Text("„Hey Siri, Licht im \(room) aus“")
-            Text("„Hey Siri, mach das Licht im \(room) rot“")
-            Text("„Hey Siri, dimm das Licht im \(room)“")
+            Text("„Hey Siri, mach das Licht im \(room) an und wärmer“")
+            Text("„Hey Siri, Licht im \(room) dimmen“")
             Text("„Hey Siri, frag Lumi“, dann frei sprechen")
             NavigationLink("Sätze ausprobieren und Tipps") { SpeechHelp() }
             Picker("Ohne Raum gilt", selection: Binding(

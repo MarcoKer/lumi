@@ -2,86 +2,121 @@ import AppIntents
 import UIKit
 import WidgetKit
 
-/// Siri erlaubt pro Satz nur eine Variable. Deshalb ist „Wohnzimmer rot“ ein einziger Wert aus Raum und Aktion.
+/// Ein Wunsch, so wie er im Satz steht: „dimmen“, „an und wärmer“.
+struct SpokenWish: Hashable {
+    var words: String
+    var actions: [LightAction]
+
+    init(_ words: String, _ actions: LightAction...) {
+        self.words = words
+        self.actions = actions
+    }
+
+    init(_ action: LightAction) {
+        words = action == .dim ? "dimmen" : action == .brightness(100) ? "ganz hell" : action == .brightness(10) ? "ganz dunkel" : action.title
+        actions = [action]
+    }
+
+    /// Das Wichtigste zuerst. Siri kennt nur, was hier steht, Synonyme übersieht es oft.
+    static let basics = [LightAction.on, .off, .dim, .brighter, .dimmer, .warmer, .cooler].map(SpokenWish.init)
+
+    static let verbs = [
+        SpokenWish("anmachen", .on), SpokenWish("einschalten", .on), SpokenWish("ausmachen", .off), SpokenWish("ausschalten", .off),
+        SpokenWish("heller machen", .brighter), SpokenWish("dunkler machen", .dimmer),
+    ]
+
+    /// Verkettet: „Mach das Licht im Wohnzimmer an und wärmer“.
+    static let chains = [
+        SpokenWish("an und wärmer", .on, .warmer), SpokenWish("an und warm", .on, .warmWhite), SpokenWish("an und dimmen", .on, .dim),
+        SpokenWish("an und dunkler", .on, .dimmer), SpokenWish("an und heller", .on, .brighter), SpokenWish("an und kälter", .on, .cooler),
+        SpokenWish("an und gemütlich", .on, .preset(.cozy)),
+        SpokenWish("wärmer und dunkler", .warmer, .dimmer), SpokenWish("wärmer und heller", .warmer, .brighter),
+        SpokenWish("dunkler und wärmer", .dimmer, .warmer), SpokenWish("kälter und heller", .cooler, .brighter),
+    ] + NamedColor.allCases.map { SpokenWish("an und \($0.title)", .on, .color($0)) }
+
+    static let others = LightAction.spoken.filter { action in !basics.contains { $0.actions == [action] } }.map(SpokenWish.init)
+}
+
+/// Siri erlaubt pro Satz nur eine Variable. Deshalb ist „im Wohnzimmer rot“ ein einziger Wert aus Raum und Wunsch.
 struct LightCommandEntity: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Lichtbefehl"
     static let defaultQuery = LightCommandQuery()
 
+    /// Ziel, Aktionen und Wortlaut, getrennt durch „|“.
     let id: String
     let title: String
-    let synonyms: [String]
+    let commands: [CommandParser.Result]
 
     var displayRepresentation: DisplayRepresentation {
-        DisplayRepresentation(
-            title: "\(title)",
-            subtitle: nil,
-            image: .init(systemName: "lightbulb.fill"),
-            synonyms: synonyms.map { "\($0)" }
-        )
+        DisplayRepresentation(title: "\(title)", subtitle: nil, image: .init(systemName: "lightbulb.fill"))
     }
 
-    init(target: LightTarget, name: String?, action: LightAction) {
-        id = "\(target.id)|\(action.id)"
-        title = [name, action.title].compactMap { $0 }.joined(separator: " ")
-        // „Lumi Wohnzimmerlicht aus“
-        let light = if case .room = target, let name { ["\(name)licht \(action.title)"] } else { [String]() }
-        synonyms = light + action.spokenSynonyms.map { [name, $0].compactMap { $0 }.joined(separator: " ") }
+    /// - Parameter place: „im Wohnzimmer“, „Stehlampe“ oder nichts für den Standardraum.
+    init(target: LightTarget, place: String?, wish: SpokenWish) {
+        id = "\(target.id)|\(wish.actions.map(\.id).joined(separator: "+"))|\(wish.words)|\(place ?? "")"
+        title = [place, wish.words].compactMap { $0 }.joined(separator: " ")
+        commands = wish.actions.map { .init(target: target, action: $0) }
     }
 
     init(_ scene: CustomScene) {
-        id = "\(LightTarget.all.id)|\(LightAction.custom(scene.id).id)"
-        title = scene.name
-        synonyms = []
+        var wish = SpokenWish(.custom(scene.id))
+        wish.words = scene.name
+        self.init(target: .all, place: nil, wish: wish)
     }
 
+    /// Versteht auch Kennungen aus älteren Versionen, die nur Ziel und eine Aktion enthielten.
     init?(id: String, config: HomeConfig) {
-        let parts = id.split(separator: "|").map(String.init)
-        guard parts.count == 2, let target = LightTarget(id: parts[0]), let action = LightAction(id: parts[1]) else {
-            return nil
-        }
+        let parts = id.components(separatedBy: "|")
+        guard parts.count >= 2, let target = LightTarget(id: parts[0]) else { return nil }
+        let actions = parts[1].split(separator: "+").compactMap { LightAction(id: String($0)) }
+        guard let first = actions.first else { return nil }
+        let place: String?
         switch target {
-        case .automatic: self.init(target: target, name: nil, action: action)
+        case .automatic: place = nil
         case .all:
-            if case .custom(let sceneID) = action {
+            if case .custom(let sceneID) = first {
                 guard let scene = config.scenes.first(where: { $0.id == sceneID }) else { return nil }
                 self.init(scene)
-            } else {
-                self.init(target: target, name: "alles", action: action)
+                return
             }
+            place = "alles"
         case .room(let roomID):
             guard let room = config.room(roomID) else { return nil }
-            self.init(target: target, name: room.name, action: action)
+            place = room.spokenPlace
         case .lamp(let lampID):
             guard let lamp = config.lamp(lampID) else { return nil }
-            self.init(target: target, name: lamp.name, action: action)
+            place = lamp.name
         }
+        var wish = SpokenWish(first)
+        wish.actions = actions
+        if parts.count >= 3 { wish.words = parts[2] } else if actions.count > 1 { wish.words = actions.map(\.title).joined(separator: " und ") }
+        self.init(target: target, place: parts.count >= 4 ? (parts[3].isEmpty ? nil : parts[3]) : place, wish: wish)
     }
 
-    var command: CommandParser.Result? {
-        let parts = id.split(separator: "|").map(String.init)
-        guard parts.count == 2, let target = LightTarget(id: parts[0]), let action = LightAction(id: parts[1]) else {
-            return nil
-        }
-        return .init(target: target, action: action)
-    }
-
-    /// iOS lernt höchstens 1000 Sätze pro App. Bei sieben Satzmustern bleibt so genug Luft für die übrigen Befehle.
-    static let limit = 134
+    /// iOS lernt höchstens 1000 Sätze pro App. Bei vier Satzmustern bleibt so genug Luft für die übrigen Befehle.
+    static let limit = 232
 
     /// Das Wichtigste zuerst, damit bei vielen Räumen nur seltene Befehle wegfallen. Die versteht „Frag Lumi“ trotzdem.
     static func all(in config: HomeConfig) -> [LightCommandEntity] {
-        let basics: [LightAction] = [.on, .off, .dim, .brighter, .dimmer]
-        let others = LightAction.spoken.filter { !basics.contains($0) }
+        func everywhere(_ wishes: [SpokenWish]) -> [LightCommandEntity] {
+            wishes.map { LightCommandEntity(target: .automatic, place: nil, wish: $0) }
+        }
+        func rooms(_ wishes: [SpokenWish]) -> [LightCommandEntity] {
+            wishes.flatMap { wish in config.rooms.map { LightCommandEntity(target: .room($0.id), place: $0.spokenPlace, wish: wish) } }
+        }
         let roomNames = Set(config.rooms.map(\.name))
+        let power = Array(SpokenWish.basics.prefix(2))
 
-        var result = LightAction.spoken.map { LightCommandEntity(target: .automatic, name: nil, action: $0) }
-        result += [.on, .off].map { LightCommandEntity(target: .all, name: "alles", action: $0) }
-        for room in config.rooms { result += basics.map { .init(target: .room(room.id), name: room.name, action: $0) } }
+        var result = everywhere(SpokenWish.basics) + rooms(SpokenWish.basics)
+        result += power.flatMap { wish in ["alles", "überall"].map { LightCommandEntity(target: .all, place: $0, wish: wish) } }
         result += config.scenes.map(LightCommandEntity.init)
         for lamp in config.lamps where !roomNames.contains(lamp.name) {
-            result += [.on, .off].map { .init(target: .lamp(lamp.id), name: lamp.name, action: $0) }
+            result += power.map { .init(target: .lamp(lamp.id), place: lamp.name, wish: $0) }
         }
-        for action in others { result += config.rooms.map { .init(target: .room($0.id), name: $0.name, action: action) } }
+        // „Lumi Wohnzimmer dimmen“, ganz ohne „im“.
+        for wish in SpokenWish.basics { result += config.rooms.map { .init(target: .room($0.id), place: $0.name, wish: wish) } }
+        result += rooms(SpokenWish.verbs) + rooms(SpokenWish.chains) + rooms(SpokenWish.others)
+        result += everywhere(SpokenWish.verbs) + everywhere(SpokenWish.chains) + everywhere(SpokenWish.others)
         return Array(result.prefix(limit))
     }
 }
@@ -98,8 +133,9 @@ struct LightCommandQuery: EntityStringQuery {
 
     func entities(matching string: String) async throws -> [LightCommandEntity] {
         let config = HomeStore.shared.loadConfig()
-        if let hit = CommandParser(config: config).parse(string),
-           let entity = LightCommandEntity(id: "\(hit.target.id)|\(hit.action.id)", config: config) {
+        if case .commands(let hits) = CommandParser(config: config).understand(string), let first = hits.first,
+           hits.allSatisfy({ $0.target == first.target && $0.delayMinutes == nil }),
+           let entity = LightCommandEntity(id: "\(first.target.id)|\(hits.map(\.action.id).joined(separator: "+"))", config: config) {
             return [entity]
         }
         return LightCommandEntity.all(in: config).filter { $0.title.localizedCaseInsensitiveContains(string) }
@@ -118,12 +154,12 @@ struct LightCommandIntent: AppIntent {
     static var parameterSummary: some ParameterSummary { Summary("Licht: \(\.$command)") }
 
     init() {}
-    init(_ action: LightAction) { command = LightCommandEntity(target: .automatic, name: nil, action: action) }
+    init(_ action: LightAction) { command = LightCommandEntity(target: .automatic, place: nil, wish: SpokenWish(action)) }
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let result = command.command else { throw LightError.nothingFound }
+        guard !command.commands.isEmpty else { throw LightError.nothingFound }
         GoveeLog.note("Siri: „\(command.title)“")
-        return .result(dialog: "\(try await SiriRunner.run(result))")
+        return .result(dialog: "\(try await SiriRunner.run(command.commands))")
     }
 }
 
@@ -219,11 +255,21 @@ enum SiriRunner {
         case nil: return nil
         case .status(let target): return try await LightController.current().status(of: target)
         case .commands(let commands):
-            var answers: [String] = []
-            for command in commands { answers.append(try await execute(command)) }
-            // Bei vielen Räumen nicht alles einzeln vorlesen.
-            return answers.count > 3 ? "Erledigt." : answers.joined(separator: " ")
+            return try await execute(commands)
         }
+    }
+
+    static func run(_ commands: [CommandParser.Result]) async throws -> String {
+        try await finishing { try await execute(commands) }
+    }
+
+    private static func execute(_ commands: [CommandParser.Result]) async throws -> String {
+        let commands = CommandParser.settled(commands)
+        var answers: [String] = []
+        for command in commands { answers.append(try await execute(command)) }
+        // Mehrere Wünsche für denselben Raum oder viele Räume nicht einzeln vorlesen.
+        let isOnePlace = Set(commands.map(\.target)).count == 1
+        return answers.count > 3 || (answers.count > 1 && isOnePlace) ? "Erledigt." : answers.joined(separator: " ")
     }
 
     static func run(_ command: CommandParser.Result) async throws -> String {
@@ -256,15 +302,12 @@ struct LumiShortcuts: AppShortcutsProvider {
         AppShortcut(
             intent: LightCommandIntent(),
             // „Licht“ gilt als zweiter Name der App (INAlternativeAppNames), deshalb klingen die Sätze ganz normal:
-            // „Mach das Licht im Wohnzimmer rot“, „Licht aus“.
+            // „Mach das Licht im Wohnzimmer an und wärmer“, „Licht im Wohnzimmer dimmen“, „Licht aus“.
             phrases: [
                 "\(.applicationName) \(\.$command)",
-                "\(.applicationName) im \(\.$command)",
                 "Mach \(.applicationName) \(\.$command)",
                 "Mach das \(.applicationName) \(\.$command)",
-                "Mach das \(.applicationName) im \(\.$command)",
-                "Mach das \(.applicationName) in der \(\.$command)",
-                "Mach \(\.$command) mit \(.applicationName)",
+                "Schalte das \(.applicationName) \(\.$command)",
             ],
             shortTitle: "Licht steuern",
             systemImageName: "lightbulb.fill"

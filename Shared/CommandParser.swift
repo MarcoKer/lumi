@@ -60,6 +60,24 @@ struct CommandParser: Sendable {
         return commands.isEmpty ? nil : .commands(commands)
     }
 
+    /// „An und wärmer“ meint warmes Licht, egal wie die Lampe vor dem Ausschalten geleuchtet hat.
+    /// Zusammen mit „an“ werden Steigerungen deshalb zu festen Werten.
+    static func settled(_ commands: [Result]) -> [Result] {
+        let switchedOn = Set(commands.filter { $0.action == .on }.map(\.target))
+        return commands.map { command in
+            guard switchedOn.contains(command.target) else { return command }
+            var command = command
+            switch command.action {
+            case .warmer: command.action = .warmWhite
+            case .cooler: command.action = .kelvin(5000)
+            case .dim, .dimmer: command.action = .brightness(30)
+            case .brighter: command.action = .brightness(80)
+            default: break
+            }
+            return command
+        }
+    }
+
     static func normalize(_ text: String) -> String {
         text.lowercased(with: Locale(identifier: "de_DE"))
             .replacingOccurrences(of: "%", with: " prozent ")
