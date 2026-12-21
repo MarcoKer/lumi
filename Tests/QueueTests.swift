@@ -302,14 +302,35 @@ struct LocalNetworkTests {
         #expect(lan.canReach(bulb), "Sobald die Lampe wieder antwortet, geht es lokal weiter")
     }
 
-    @Test func searchNeitherBlocksCommandsNorForgetsLamps() async {
+    /// Schnell hintereinander, wie bei „an und wärmer“: Keine Antwort darf an einem noch schließenden Port landen.
+    @Test func rapidCommandsNeverLoseReplies() async {
         let lamp = FakeLamp(ports: ports), lan = makeLAN()
-        async let search = lan.discover(rounds: 1)
-        let (arrived, duration) = await measure { await lan.send([.power(true)], to: bulb, verify: true) }
-        #expect(arrived && duration < .milliseconds(250))
-        #expect(lamp.current.isOn == true)
-        _ = await search
-        #expect(lan.canReach(bulb), "Die Suche fand nichts, die Lampe bleibt trotzdem bekannt")
+        var slow = 0
+        for index in 0..<60 {
+            let (arrived, duration) = await measure { await lan.send([.brightness(index + 1)], to: bulb, verify: true) }
+            if !arrived || duration > .milliseconds(200) { slow += 1 }
+        }
+        // Und mit frischer Verbindung, während die vorige gerade schließt.
+        for index in 0..<30 {
+            let fresh = makeLAN()
+            let (arrived, duration) = await measure { await fresh.send([.brightness(index + 1)], to: bulb, verify: true) }
+            if !arrived || duration > .milliseconds(200) { slow += 1 }
+        }
+        #expect(slow == 0, "\(slow) von 90 Befehlen mussten auf eine zweite Nachfrage warten")
+        #expect(lamp.current.brightness == 30)
+    }
+
+    @Test func searchNeitherBlocksCommandsNorForgetsLamps() async {
+        // Mehrmals, weil Antworten nur manchmal verloren gingen.
+        for _ in 0..<6 {
+            let lamp = FakeLamp(ports: ports), lan = makeLAN()
+            async let search = lan.discover(rounds: 1)
+            let (arrived, duration) = await measure { await lan.send([.power(true)], to: bulb, verify: true) }
+            #expect(arrived && duration < .milliseconds(200), "\(duration)")
+            #expect(lamp.current.isOn == true)
+            _ = await search
+            #expect(lan.canReach(bulb), "Die Suche fand nichts, die Lampe bleibt trotzdem bekannt")
+        }
         #expect(store.loadLANAddresses()[bulb.id] == "127.0.0.1")
     }
 

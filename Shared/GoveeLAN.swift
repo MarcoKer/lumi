@@ -45,7 +45,8 @@ final class GoveeLAN: @unchecked Sendable {
 
     // Nur auf `queue`:
     private var socketFD: Int32 = -1
-    private var source: DispatchSourceRead?
+    /// Zählt hoch, wenn der Socket wechselt. Alte Leseschleifen hören dann auf.
+    private var socketGeneration = 0
     /// Anfragen, die gerade auf Antworten warten.
     private var listeners = 0
     private var waiting: [String: [UUID: CheckedContinuation<Status?, Never>]] = [:]
@@ -69,7 +70,7 @@ final class GoveeLAN: @unchecked Sendable {
         self.isInNetwork = isInNetwork
     }
 
-    deinit { source?.cancel() }
+    deinit { if socketFD >= 0 { close(socketFD) } }
 
     // MARK: Adressen
 
@@ -385,19 +386,26 @@ final class GoveeLAN: @unchecked Sendable {
             return false
         }
 
-        let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: queue)
-        source.setEventHandler { [weak self] in self?.readReplies(from: descriptor) }
-        source.setCancelHandler { close(descriptor) }
-        source.resume()
-        self.source = source
         socketFD = descriptor
+        socketGeneration += 1
+        pollReplies(generation: socketGeneration)
         return true
     }
 
     private func closeSocket() {
-        source?.cancel()
-        source = nil
+        guard socketFD >= 0 else { return }
+        close(socketFD)
         socketFD = -1
+        socketGeneration += 1
+    }
+
+    /// Schaut alle paar Millisekunden nach Antworten, nur solange der Socket offen ist.
+    /// Bewusst keine `DispatchSource`: Damit ging gemessen etwa jede fünfte erste Antwort verloren,
+    /// wenn gerade eine Suche begann, und der Befehl brauchte 250 ms länger.
+    private func pollReplies(generation: Int) {
+        guard generation == socketGeneration, socketFD >= 0 else { return }
+        readReplies(from: socketFD)
+        queue.asyncAfter(deadline: .now() + .milliseconds(4)) { [weak self] in self?.pollReplies(generation: generation) }
     }
 
     /// Gibt den Port frei, sobald niemand mehr auf Antworten wartet.
@@ -423,6 +431,8 @@ final class GoveeLAN: @unchecked Sendable {
             inet_ntop(AF_INET, &from.sin_addr, &text, socklen_t(INET_ADDRSTRLEN))
             let ip = text.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
             receive(Data(buffer[0..<count]), from: ip)
+            // Wartet niemand mehr, ist der Socket jetzt zu.
+            guard descriptor == socketFD else { return }
         }
     }
 }
