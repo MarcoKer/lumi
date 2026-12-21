@@ -193,9 +193,10 @@ struct SpeechTests {
         config.rooms.removeAll { $0.name == "Küche" }
         let titles = Set(LightCommandEntity.all(in: config).map(\.title))
         for title in [
-            "im Wohnzimmer dimmen", "im Wohnzimmer an und wärmer", "im Schlafzimmer an und gemütlich", "im Wohnzimmer an und rot", "im Wohnzimmer aus",
-            "im Wohnzimmer bläulicher", "im Wohnzimmer Gemütlich", "im Wohnzimmer normal", "im Wohnzimmer Lesen", "im Wohnzimmer ausmachen", "im Wohnzimmer wärmer und dunkler", "im Wohnzimmer ganz hell",
-            "Wohnzimmer dimmen", "dimmen", "aus", "wärmer", "überall aus", "Stehlampe an",
+            "im Wohnzimmer dimmen", "im Wohnzimmer aus", "im Schlafzimmer wärmer",
+            "Wohnzimmer dimmen", "Wohnzimmer Gemütlich", "Wohnzimmer normal", "Wohnzimmer Lesen", "Wohnzimmer blau", "Schlafzimmer Nachtlicht",
+            "Wohnzimmer auf 30 Prozent", "Wohnzimmer um 5 Prozent höher", "Wohnzimmer ausmachen", "Wohnzimmer an und wärmer",
+            "dimmen", "aus", "wärmer", "Filmabend", "rot", "auf 50 Prozent", "überall aus", "Stehlampe an",
         ] { #expect(titles.contains(title), "\(title) fehlt") }
     }
 
@@ -218,39 +219,45 @@ struct SpeechTests {
     }
 
     /// „Mach das Licht im Büro dunkler“ hat das Wohnzimmer gedimmt: Ein zweiter Siri-Befehl „Raum dimmen“ fing solche Sätze ab
-    /// und nahm den ersten Raum. Jetzt gibt es nur eine Gruppe, und jeder Raum ist in allen kurzen Formen dabei.
+    /// und nahm den ersten Raum. Jetzt gibt es nur eine Gruppe, und jeder Raum ist in den kurzen Formen dabei.
     @Test func newRoomGetsEverySentenceForm() {
         var config = config
+        // Drei Räume wie bei uns: Küche raus, Büro dazu.
+        config.rooms.removeAll { $0.name == "Küche" }
         config.rooms.append(Room(name: "Büro", symbol: "desktopcomputer"))
         let titles = Set(LightCommandEntity.all(in: config).map(\.title))
         for wish in ["an", "aus", "dimmen", "dunkler", "heller", "wärmer", "kälter"] {
             #expect(titles.contains("im Büro \(wish)") && titles.contains("Büro \(wish)"), "\(wish) fehlt")
         }
-        #expect(titles.contains("im Büro") && titles.contains("überall"), "Dimm das Licht im Büro")
-        let dimAll = LightCommandEntity.all(in: config).first { $0.title == "überall" }
-        #expect(dimAll?.commands == [.init(target: .all, action: .dim)])
+        for wish in ["Filmabend", "normal", "blau", "auf 30 Prozent", "um 5 Prozent höher", "um 5 Prozent niedriger"] {
+            #expect(titles.contains("Büro \(wish)"), "\(wish) fehlt")
+        }
     }
 
-    /// Drei Räume und zehn Lampen, so wie bei uns: Der dritte Raum darf keine alltäglichen Sätze verdrängen.
+    /// Drei Räume und zehn Lampen, so wie bei uns: Das Alltägliche muss in die knappe Liste passen.
     @Test func threeRoomsKeepEverydaySentences() {
         var config = HomeConfig()
         config.rooms = ["Wohnzimmer", "Schlafzimmer", "Büro"].map { Room(name: $0) }
         let lamps: [(String, Int?)] = [("Deckenlampe", 0), ("Schlafzimmer", 1), ("Schlafzimmer 2", 1), ("Schlafzimmer 3", 1), ("Schlafzimmer 4", 1), ("Office", 2),
                                        ("Stehlampe Fenster", nil), ("Stehlampe Kommode", nil), ("Kugel", nil), ("Birne", nil)]
         config.lamps = lamps.map { name, room in Lamp(name: name, bulbIDs: [name], roomID: room.map { config.rooms[$0].id }) }
-        let titles = Set(LightCommandEntity.all(in: config).map(\.title))
-        for title in ["aus", "ausmachen", "dunkler machen", "rot", "Gemütlich", "Filmabend", "normal", "an und wärmer", "auf 30 Prozent",
-                      "Kugel an", "Schlafzimmer 2 aus", "Büro aus", "Büro dunkler"] {
+        let commands = LightCommandEntity.all(in: config)
+        let titles = Set(commands.map(\.title))
+        for title in ["aus", "dimmen", "rot", "Gemütlich", "Filmabend", "normal", "auf 30 Prozent", "um 10 Prozent niedriger",
+                      "Kugel an", "Schlafzimmer 2 aus", "überall aus"] {
             #expect(titles.contains(title), "\(title) fehlt")
         }
-        for wish in ["an", "dunkler", "ausschalten", "normal", "Filmabend", "blau", "auf 30 Prozent", "um 5 Prozent höher", "um 5 Prozent niedriger"] {
-            for place in ["im Wohnzimmer", "im Schlafzimmer", "im Büro"] { #expect(titles.contains("\(place) \(wish)"), "\(place) \(wish) fehlt") }
+        for room in ["Wohnzimmer", "Schlafzimmer", "Büro"] {
+            for wish in ["an", "aus", "dimmen", "dunkler", "heller", "wärmer", "kälter", "Filmabend", "Nachtlicht", "blau", "auf 30 Prozent", "um 5 Prozent höher"] {
+                #expect(titles.contains("\(room) \(wish)"), "\(room) \(wish) fehlt")
+            }
+            for wish in ["an", "aus", "dunkler"] { #expect(titles.contains("im \(room) \(wish)"), "im \(room) \(wish) fehlt") }
         }
         #expect(!titles.contains("Office an"))
-
-        // „Im Wohnzimmer dunkler“ darf nur einen Satz treffen, sonst fragt Siri nach.
         #expect(!titles.contains { $0.contains("Prozent dunkler") || $0.contains("Prozent heller") })
-        #expect(titles.filter { $0 == "im Wohnzimmer dunkler" }.count == 1)
+        #expect(titles.filter { $0 == "Wohnzimmer dunkler" }.count == 1 && Set(commands.map(\.id)).count == commands.count)
+        // Zwei Muster, zwei App-Namen („Lumi“, „Licht“), dazu die festen Sätze: unter Apples Grenze von 1000.
+        #expect((commands.count * 2 + 12) * 2 <= 1000)
     }
 
     /// iOS lernt höchstens 1000 Sätze: Muster mal Befehle, dazu die Raummuster und feste Sätze.
@@ -258,7 +265,7 @@ struct SpeechTests {
         var config = config
         for index in 0..<8 { config.rooms.append(Room(name: "Zimmer \(index)")) }
         let commands = LightCommandEntity.all(in: config)
-        #expect(commands.count * 4 + 20 <= 1000)
+        #expect((commands.count * 2 + 12) * 2 <= 1000)
         for room in config.rooms {
             for wish in ["an", "aus", "dimmen", "wärmer"] { #expect(commands.contains { $0.title == "\(room.spokenPlace) \(wish)" }) }
         }

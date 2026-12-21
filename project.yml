@@ -47,8 +47,8 @@ targets:
         LSSupportsOpeningDocumentsInPlace: false
         INAlternativeAppNames:
           # Damit „Mach das Licht im Wohnzimmer rot“ bei Lumi ankommt.
+          # Nur ein Zweitname: Jeder zählt bei Siris Satzgrenze wohl noch einmal mit.
           - INAlternativeAppName: Licht
-          - INAlternativeAppName: Lumi Licht
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: de.lumi.setup
             UTTypeDescription: Lumi-Einrichtung

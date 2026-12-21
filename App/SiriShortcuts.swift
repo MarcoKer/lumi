@@ -43,7 +43,7 @@ struct SpokenWish: Hashable {
 
     /// „Auf 30 Prozent“, „um 5 Prozent höher“. Andere Zahlen versteht „Frag Lumi“.
     /// Kein „heller“ oder „dunkler“ im Wortlaut, sonst bietet Siri bei „im Wohnzimmer dunkler“ all diese Sätze zur Auswahl an.
-    static let levels = [10, 20, 30, 50, 70, 100].map { SpokenWish("auf \($0) Prozent", .brightness($0)) }
+    static let levels = [20, 30, 50, 100].map { SpokenWish("auf \($0) Prozent", .brightness($0)) }
         + [5, 10, 20].flatMap { [SpokenWish("um \($0) Prozent höher", .change($0)), SpokenWish("um \($0) Prozent niedriger", .change(-$0))] }
 }
 
@@ -103,8 +103,10 @@ struct LightCommandEntity: AppEntity {
         self.init(target: target, place: parts.count >= 4 ? (parts[3].isEmpty ? nil : parts[3]) : place, wish: wish)
     }
 
-    /// iOS lernt höchstens 1000 Sätze pro App. Bei vier Satzmustern bleibt so genug Luft für die festen Sätze.
-    static let limit = 240
+    /// Siri lernt höchstens 1000 Sätze pro App, Parameterwerte zählen mal. Mit rund 180 Einträgen ging es am 21.12. den ganzen
+    /// Morgen, mit 232 mal vier Mustern traf Siri danach keinen einzigen Satz mehr und suchte stattdessen im Web. Die Zweitnamen
+    /// der App („Licht“) zählen wohl mit. Also wenige Einträge, zwei Muster, und das Wichtigste zuerst.
+    static let limit = 170
 
     /// Das Wichtigste zuerst, damit bei vielen Räumen nur seltene Befehle wegfallen. Die versteht „Frag Lumi“ trotzdem.
     /// Jeder Raum kostet gut 50 Plätze, ab drei Räumen wird es eng.
@@ -115,26 +117,25 @@ struct LightCommandEntity: AppEntity {
         func rooms(_ wishes: [SpokenWish]) -> [LightCommandEntity] {
             wishes.flatMap { wish in config.rooms.map { LightCommandEntity(target: .room($0.id), place: $0.spokenPlace, wish: wish) } }
         }
+        // „Wohnzimmer dunkler“ ohne „im“: Diese Form trifft Siri laut Protokoll am häufigsten, auch bei „Licht im Wohnzimmer dunkler“.
+        func shortRooms(_ wishes: [SpokenWish]) -> [LightCommandEntity] {
+            wishes.flatMap { wish in config.rooms.map { LightCommandEntity(target: .room($0.id), place: $0.name, wish: wish) } }
+        }
         let roomNames = Set(config.rooms.map(\.name))
         let power = Array(SpokenWish.basics.prefix(2))
 
-        var result = everywhere(SpokenWish.basics) + rooms(SpokenWish.basics)
+        var result = everywhere(SpokenWish.basics) + shortRooms(SpokenWish.basics) + rooms(SpokenWish.basics)
         result += power.flatMap { wish in ["alles", "überall"].map { LightCommandEntity(target: .all, place: $0, wish: wish) } }
         result += config.scenes.map(LightCommandEntity.init)
         // Die einzige Lampe im Raum schaltet man über den Raum.
         for lamp in config.lamps where !roomNames.contains(lamp.name) && (lamp.roomID == nil || config.lamps(in: lamp.roomID).count > 1) {
             result += power.map { .init(target: .lamp(lamp.id), place: lamp.name, wish: $0) }
         }
-        // „Lumi Wohnzimmer dunkler“, ganz ohne „im“. Diese Form trifft Siri am häufigsten.
-        for wish in SpokenWish.basics { result += config.rooms.map { .init(target: .room($0.id), place: $0.name, wish: wish) } }
-        // „Dimm das Licht im Wohnzimmer“: Hier steht nur der Ort, das Satzmuster bringt das Dimmen mit.
-        result += config.rooms.map { .init(target: .room($0.id), place: $0.spokenPlace, wish: SpokenWish("", .dim)) }
-        result.append(.init(target: .all, place: "überall", wish: SpokenWish("", .dim)))
-        result += rooms(SpokenWish.verbs) + everywhere(SpokenWish.verbs)
-        result += rooms(SpokenWish.looks) + everywhere(SpokenWish.looks)
-        result += everywhere(SpokenWish.chains) + everywhere(SpokenWish.levels)
-        result += rooms(SpokenWish.levels) + rooms(SpokenWish.chains)
-        result += rooms(SpokenWish.others) + everywhere(SpokenWish.others) + rooms(SpokenWish.colorChains) + everywhere(SpokenWish.colorChains)
+        result += shortRooms(SpokenWish.looks) + everywhere(SpokenWish.looks)
+        result += shortRooms(SpokenWish.levels) + everywhere(SpokenWish.levels)
+        result += shortRooms(SpokenWish.verbs) + everywhere(SpokenWish.verbs)
+        result += everywhere(SpokenWish.chains) + shortRooms(SpokenWish.chains)
+        result += shortRooms(SpokenWish.others) + everywhere(SpokenWish.others) + shortRooms(SpokenWish.colorChains) + everywhere(SpokenWish.colorChains)
         return Array(result.prefix(limit))
     }
 }
@@ -307,12 +308,11 @@ struct LumiShortcuts: AppShortcutsProvider {
             intent: LightCommandIntent(),
             // „Licht“ gilt als zweiter Name der App (INAlternativeAppNames), deshalb klingen die Sätze ganz normal:
             // „Mach das Licht im Wohnzimmer an und wärmer“, „Licht im Wohnzimmer dimmen“, „Licht aus“.
+            // Nur zwei Muster, siehe `LightCommandEntity.limit`. „Schalte das Licht …“ und „Dimm das Licht im …“ gleicht Siri
+            // laut Apple selbst an ähnliche Sätze an.
             phrases: [
                 "\(.applicationName) \(\.$command)",
                 "Mach das \(.applicationName) \(\.$command)",
-                "Schalte das \(.applicationName) \(\.$command)",
-                // Mit den Orts-Einträgen: „Dimm das Licht im Wohnzimmer“.
-                "Dimm das \(.applicationName) \(\.$command)",
             ],
             shortTitle: "Licht steuern",
             systemImageName: "lightbulb.fill"

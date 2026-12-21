@@ -61,13 +61,12 @@ ab, dafür die Datei einfach noch mal schicken.
 | --- | --- |
 | „Licht aus“, „Mach das Licht heller“, „Dimm das Licht“ | alle Lampen, die an sind, oder euer Standardraum |
 | „Mach das Licht im Wohnzimmer rot“, „Licht Wohnzimmer aus“ | nur dieser Raum |
-| „Dimm das Licht im Schlafzimmer“ | deutlich dunkler |
-| „Mach das Licht im Wohnzimmer auf 30 Prozent“ | feste Helligkeit in Zehnerschritten, andere Werte über „Frag Lumi“ |
-| „Mach das Licht im Wohnzimmer um 5 Prozent höher“, „… niedriger“ | 5, 10 oder 20 Prozent, andere Werte über „Frag Lumi“ |
-| „Mach das Licht im Wohnzimmer bläulicher“, „… kräftiger“ | verschiebt die Farbe, auch „weniger rot“ oder „blasser“ |
-| „Mach das Licht im Wohnzimmer gemütlich“ | sehr warmes, gedimmtes Licht |
-| „Licht im Wohnzimmer dimmen“, „Mach das Licht im Wohnzimmer an und wärmer“ | andere Reihenfolge, auch verkettet |
+| „Licht Schlafzimmer dimmen“, „Dimm das Licht im Schlafzimmer“ | deutlich dunkler |
+| „Licht Wohnzimmer auf 30 Prozent“ | 20, 30, 50 oder 100 Prozent, andere Werte über „Frag Lumi“ |
+| „Licht Wohnzimmer um 5 Prozent höher“, „… niedriger“ | 5, 10 oder 20 Prozent, andere Werte über „Frag Lumi“ |
+| „Licht Wohnzimmer gemütlich“, „Licht Wohnzimmer blau“ | Stimmung oder Farbe |
 | „Lumi Wohnzimmer dimmen“ | dasselbe mit dem App-Namen |
+| „Frag Lumi“, dann „Wohnzimmer bläulicher“ oder „an und wärmer“ | Farbe verschieben, verketten |
 | „Lumi Filmabend“, „Lumi Schlafzimmer Nachtlicht“ | Szene, auch eigene per Namen |
 | „Gute Nacht Lumi“ | alles aus |
 | „Schick ein Herz mit Lumi“ | Lampe pulsiert rosa |
@@ -78,6 +77,7 @@ ab, dafür die Datei einfach noch mal schicken.
 | „Frag Lumi“, dann „Herbststimmung“ oder „wie am Strand“ | passende Farbe |
 
 Apple verlangt den App-Namen im Satz. „Licht“ gilt für Siri als zweiter Name von Lumi, deshalb klingen die Sätze normal.
+Siri lernt pro App höchstens 1000 Sätze, deshalb kennt es direkt nur die häufigsten; alles andere versteht „Frag Lumi“.
 Es muss aber ein eigenes Wort sein: „Licht im Wohnzimmer aus“ geht, „Wohnzimmerlicht aus“ erkennt Siri nicht als Lumi.
 Versteht Lumi einen freien Satz nicht, fragt es Apples Sprachmodell auf dem iPhone (ab iOS 26, mit Apple Intelligence).
 
