@@ -1,0 +1,121 @@
+name: Lumi
+options:
+  bundleIdPrefix: de.lumi
+  deploymentTarget:
+    iOS: "18.0"
+  developmentLanguage: de
+  createIntermediateGroups: true
+settings:
+  base:
+    # Muss weltweit eindeutig sein. Bei einem Signing-Fehler hier ändern und `xcodegen` ausführen.
+    LUMI_BUNDLE_ID: de.marco.lumi.lampen
+    # Team-ID eintragen, damit Xcode sie nach `xcodegen` nicht vergisst.
+    DEVELOPMENT_TEAM: 6Y5YR62Z8X
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  Lumi:
+    type: application
+    platform: iOS
+    sources: [App, Shared]
+    dependencies:
+      - target: LumiWidgets
+      - target: LumiWatch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LUMI_BUNDLE_ID)
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Lumi
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LumiAppGroup: group.$(LUMI_BUNDLE_ID)
+        NSSupportsLiveActivities: true
+        NSLocalNetworkUsageDescription: Lumi steuert eure Govee-Lampen direkt im WLAN, das geht viel schneller als über das Internet.
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        ITSAppUsesNonExemptEncryption: false
+        LSSupportsOpeningDocumentsInPlace: false
+        INAlternativeAppNames:
+          - INAlternativeAppName: Lumi Licht
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: de.lumi.setup
+            UTTypeDescription: Lumi-Einrichtung
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [lumi]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Lumi-Einrichtung
+            LSHandlerRank: Owner
+            CFBundleTypeRole: Viewer
+            LSItemContentTypes: [de.lumi.setup]
+    entitlements:
+      path: App/Lumi.entitlements
+      properties:
+        com.apple.security.application-groups: [group.$(LUMI_BUNDLE_ID)]
+  LumiWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [Widgets, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LUMI_BUNDLE_ID).widgets
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Lumi
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LumiAppGroup: group.$(LUMI_BUNDLE_ID)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widgets/LumiWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.$(LUMI_BUNDLE_ID)]
+  LumiWatch:
+    type: application
+    platform: watchOS
+    deploymentTarget: "10.0"
+    sources:
+      - Watch
+      - path: Shared
+        excludes: [SleepScheduler.swift, SleepActivity.swift, RoomIntents.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LUMI_BUNDLE_ID).watchkitapp
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        TARGETED_DEVICE_FAMILY: "4"
+        SKIP_INSTALL: YES
+    info:
+      path: Watch/Info.plist
+      properties:
+        CFBundleDisplayName: Lumi
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: $(LUMI_BUNDLE_ID)
+  LumiTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: Lumi
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: $(LUMI_BUNDLE_ID).tests
+schemes:
+  Lumi:
+    build:
+      targets:
+        Lumi: all
+    test:
+      targets: [LumiTests]

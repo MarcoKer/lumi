@@ -1,0 +1,458 @@
+import ActivityKit
+import AppIntents
+import SwiftUI
+import WidgetKit
+
+@main
+struct LumiWidgets: WidgetBundle {
+    var body: some Widget {
+        RoomsWidget()
+        SingleRoomWidget()
+        RoomControl()
+        SleepTimerActivity()
+    }
+}
+
+// MARK: - Einschlaf-Timer auf dem Sperrbildschirm
+
+struct SleepTimerActivity: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: SleepActivityAttributes.self) { context in
+            HStack(spacing: 14) {
+                Image(systemName: "moon.zzz.fill")
+                    .font(.title2)
+                    .foregroundStyle(Color(rgb: 0xFFD98A))
+                    .frame(width: 48, height: 48)
+                    .background(.white.opacity(0.12), in: .circle)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(context.attributes.name).font(.headline)
+                    Text("Licht geht langsam aus").font(.subheadline).opacity(0.75)
+                }
+                Spacer(minLength: 0)
+                Text(timerInterval: context.state.start...context.state.end, countsDown: true)
+                    .font(.title2.weight(.semibold).monospacedDigit())
+                    .multilineTextAlignment(.trailing)
+                    .frame(maxWidth: 90)
+                Button(intent: StopTimerIntent(targetID: context.attributes.targetID)) {
+                    Image(systemName: "xmark").font(.headline)
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.circle)
+                .tint(.white)
+                .accessibilityLabel("Timer stoppen")
+            }
+            .fontDesign(.rounded)
+            .foregroundStyle(.white)
+            .padding(16)
+            .activityBackgroundTint(Color(rgb: 0x2A2758))
+            .activitySystemActionForegroundColor(.white)
+        } dynamicIsland: { context in
+            DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) {
+                    Label(context.attributes.name, systemImage: "moon.zzz.fill")
+                        .font(.headline)
+                        .foregroundStyle(Color(rgb: 0xFFD98A))
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    Text(timerInterval: context.state.start...context.state.end, countsDown: true)
+                        .font(.title3.weight(.semibold).monospacedDigit())
+                        .multilineTextAlignment(.trailing)
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    Button(intent: StopTimerIntent(targetID: context.attributes.targetID)) {
+                        Label("Timer stoppen", systemImage: "xmark").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(Color(rgb: 0xFFD98A))
+                }
+            } compactLeading: {
+                Image(systemName: "moon.zzz.fill").foregroundStyle(Color(rgb: 0xFFD98A))
+            } compactTrailing: {
+                Text(timerInterval: context.state.start...context.state.end, countsDown: true)
+                    .monospacedDigit()
+                    .frame(maxWidth: 44)
+            } minimal: {
+                Image(systemName: "moon.zzz.fill").foregroundStyle(Color(rgb: 0xFFD98A))
+            }
+            .keylineTint(Color(rgb: 0xFFD98A))
+        }
+    }
+}
+
+// MARK: - Kontrollzentrum
+
+struct SelectControlRoomIntent: ControlConfigurationIntent {
+    static let title: LocalizedStringResource = "Raum wählen"
+    @Parameter(title: "Raum") var room: RoomEntity?
+}
+
+struct RoomControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        AppIntentControlConfiguration(kind: "room-control", intent: SelectControlRoomIntent.self) { configuration in
+            let room = configuration.room ?? .all
+            ControlWidgetButton(action: ToggleRoomIntent(targetID: room.id)) {
+                Label(room.name, systemImage: room.symbol)
+            }
+        }
+        .displayName("Raum umschalten")
+        .description("Schaltet einen Raum an oder aus.")
+        .promptsForUserConfiguration()
+    }
+}
+
+// MARK: - Daten
+
+struct RoomTile: Identifiable {
+    let room: RoomEntity
+    let summary: LightSummary
+    var id: String { room.id }
+
+    init(room: RoomEntity, config: HomeConfig, states: [String: BulbState]) {
+        self.room = room
+        let lamps = LightTarget(id: room.id).map(config.lamps(for:)) ?? []
+        summary = LightSummary(lamps: lamps, states: states)
+    }
+}
+
+enum WidgetData {
+    /// Holt den echten Zustand, falls der gespeicherte alt ist, etwa weil das andere iPhone geschaltet hat.
+    static func freshTiles() async -> [RoomTile] {
+        let store = HomeStore.shared
+        let config = store.loadConfig()
+        let stale = config.bulbs.filter {
+            (store.loadStates()[$0.id]?.updatedAt ?? .distantPast).timeIntervalSinceNow < -300
+        }
+        if !stale.isEmpty, let controller = try? LightController.current() {
+            _ = try? await controller.refreshStates(of: stale)
+        }
+        return tiles()
+    }
+
+    static func tiles() -> [RoomTile] {
+        let config = HomeStore.shared.loadConfig()
+        let states = HomeStore.shared.loadStates()
+        guard !config.lamps.isEmpty else { return [] }
+        return RoomEntity.available(in: config)
+            .map { RoomTile(room: $0, config: config, states: states) }
+            .filter { $0.summary.lampCount > 0 }
+    }
+
+    static func previewTiles() -> [RoomTile] {
+        let config = DemoBackend.config()
+        let on = BulbState(isOn: true, brightness: 70, kelvin: 2700, isOnline: true)
+        let states = ["demo-1": on, "demo-2": on, "demo-3": on]
+        return RoomEntity.available(in: config).map { RoomTile(room: $0, config: config, states: states) }
+    }
+
+    static var nextRefresh: Date { .now.addingTimeInterval(30 * 60) }
+}
+
+// MARK: - Widget mit allen Räumen
+
+struct RoomsEntry: TimelineEntry {
+    let date = Date.now
+    let tiles: [RoomTile]
+}
+
+struct RoomsProvider: TimelineProvider {
+    func placeholder(in context: Context) -> RoomsEntry { RoomsEntry(tiles: WidgetData.previewTiles()) }
+
+    func getSnapshot(in context: Context, completion: @escaping (RoomsEntry) -> Void) {
+        let tiles = WidgetData.tiles()
+        completion(RoomsEntry(tiles: tiles.isEmpty && context.isPreview ? WidgetData.previewTiles() : tiles))
+    }
+
+    func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<RoomsEntry>) -> Void) {
+        Task {
+            let entry = RoomsEntry(tiles: await WidgetData.freshTiles())
+            completion(Timeline(entries: [entry], policy: .after(WidgetData.nextRefresh)))
+        }
+    }
+}
+
+struct RoomsWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "rooms", provider: RoomsProvider()) { entry in
+            RoomsWidgetView(tiles: entry.tiles)
+                .containerBackground(.background, for: .widget)
+        }
+        .configurationDisplayName("Räume")
+        .description("Jeden Raum mit einem Tipp an- oder ausschalten. Klein: 4 Räume, mittel: 6, groß: 8.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .contentMarginsDisabled()
+    }
+}
+
+struct RoomsWidgetView: View {
+    @Environment(\.widgetFamily) private var family
+    let tiles: [RoomTile]
+
+    private var columns: Int { family == .systemMedium ? 3 : 2 }
+
+    private var visible: [RoomTile] {
+        let slots = switch family {
+        case .systemSmall: 4
+        case .systemMedium: 6
+        default: 8
+        }
+        // Reicht der Platz nicht, fällt „Alle Lampen“ am Ende weg, nicht ein Raum.
+        return Array(tiles.prefix(slots))
+    }
+
+    var body: some View {
+        if visible.isEmpty {
+            SetupHint()
+        } else {
+            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                ForEach(Array(stride(from: 0, to: visible.count, by: columns)), id: \.self) { start in
+                    GridRow {
+                        ForEach(visible[start..<min(start + columns, visible.count)]) { tile($0) }
+                        // Leere Plätze auffüllen, damit alle Kacheln gleich breit bleiben.
+                        ForEach(0..<(start + columns - min(start + columns, visible.count)), id: \.self) { _ in
+                            Color.clear
+                        }
+                    }
+                }
+            }
+            .padding(family == .systemSmall ? 10 : 12)
+        }
+    }
+
+    @ViewBuilder
+    private func tile(_ tile: RoomTile) -> some View {
+        if family == .systemLarge, visible.count <= 4 {
+            // Bei bis zu vier Räumen ist im großen Widget Platz für die Zeichnungen.
+            RoomSceneButton(tile: tile, layout: .tall)
+        } else if family == .systemLarge {
+            RoomTileButton(tile: tile)
+        } else {
+            RoomTileButton(tile: tile, isCompact: true, showsStatus: family == .systemMedium)
+        }
+    }
+}
+
+/// Die ganze Kachel ist der Schalter, damit man sie leicht trifft.
+struct RoomTileButton: View {
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    let tile: RoomTile
+    /// Symbol über dem Namen statt daneben, für drei Spalten oder das kleine Widget.
+    var isCompact = false
+    var showsStatus = true
+
+    var body: some View {
+        let isOn = tile.summary.isOn
+        let style = LightStyle(rgb: tile.summary.displayRGB)
+        let isGlowing = isOn && renderingMode == .fullColor
+        Button(intent: SetRoomPowerIntent(targetID: tile.room.id, turnOn: !isOn)) {
+            Group {
+                if isCompact {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Image(systemName: tile.room.symbol)
+                            .font(.body)
+                            .opacity(isOn ? 1 : 0.5)
+                        Spacer(minLength: 0)
+                        // Feste Größe, sonst schrumpft jede Kachel unterschiedlich stark.
+                        Text(tile.room.name)
+                            .font(showsStatus ? .caption.weight(.semibold) : .caption2.weight(.semibold))
+                            .lineLimit(1)
+                            .allowsTightening(true)
+                        if showsStatus {
+                            Text(status).font(.caption2).opacity(0.8).lineLimit(1)
+                        }
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                } else {
+                    HStack(spacing: 10) {
+                        Image(systemName: tile.room.symbol)
+                            .font(.title3)
+                            .frame(width: 28)
+                            .opacity(isOn ? 1 : 0.5)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(tile.room.name)
+                                .font(.subheadline.weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                            Text(status)
+                                .font(.caption)
+                                .opacity(0.8)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .fontDesign(.rounded)
+            .foregroundStyle(isGlowing ? style.foreground : .primary)
+            .background(isGlowing ? AnyShapeStyle(style.gradient) : AnyShapeStyle(.fill.tertiary),
+                        in: .rect(cornerRadius: isCompact ? 14 : 18))
+            .widgetAccentable(isOn)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(tile.room.name)
+        .accessibilityValue(status)
+        .accessibilityAddTraits(.isToggle)
+    }
+
+    private var status: String {
+        guard tile.summary.isOn else { return "Aus" }
+        return tile.summary.brightness.map { "An, \($0) %" } ?? "An"
+    }
+}
+
+/// Das gezeichnete Zimmer als großer Schalter.
+struct RoomSceneButton: View {
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    let tile: RoomTile
+    let layout: Layout
+
+    enum Layout { case small, wide, tall }
+
+    var body: some View {
+        if renderingMode == .fullColor {
+            let isOn = tile.summary.isOn
+            Button(intent: SetRoomPowerIntent(targetID: tile.room.id, turnOn: !isOn)) {
+                RoomScene(
+                    kind: .init(symbol: tile.room.symbol), lit: isOn ? 1 : 0, rgb: tile.summary.displayRGB,
+                    scale: layout == .tall ? 0.78 : layout == .wide ? 0.6 : 0.68,
+                    trailing: layout == .wide ? 16 : nil, drop: layout == .tall ? 24 : 0,
+                    decor: SceneDecor.current(config: HomeStore.shared.loadConfig())
+                )
+                .overlay(alignment: layout == .wide ? .leading : .bottomLeading) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(tile.room.name).font(layout == .small ? .caption.bold() : .headline).lineLimit(1)
+                        if layout != .small { Text(isOn ? "An" : "Aus").font(.caption).opacity(0.8) }
+                    }
+                    .fontDesign(.rounded)
+                    .foregroundStyle(isOn ? LightStyle(rgb: tile.summary.displayRGB).foreground : .white)
+                    .padding(.horizontal, layout == .small ? 10 : 14)
+                    .padding(.bottom, layout == .small ? 3 : layout == .tall ? 8 : 0)
+                }
+                .clipShape(.rect(cornerRadius: 18))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(tile.room.name)
+            .accessibilityValue(isOn ? "An" : "Aus")
+            .accessibilityAddTraits(.isToggle)
+        } else {
+            // Im getönten Homescreen wäre die Zeichnung nur ein Fleck.
+            RoomTileButton(tile: tile)
+        }
+    }
+}
+
+struct SetupHint: View {
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "lightbulb").font(.title2)
+            Text("Öffne Lumi und verbinde deine Lampen.")
+                .font(.footnote)
+                .multilineTextAlignment(.center)
+        }
+        .foregroundStyle(.secondary)
+        .padding()
+    }
+}
+
+// MARK: - Widget für einen Raum
+
+struct SelectRoomIntent: WidgetConfigurationIntent {
+    static let title: LocalizedStringResource = "Raum wählen"
+    @Parameter(title: "Raum") var room: RoomEntity?
+}
+
+struct SingleRoomEntry: TimelineEntry {
+    let date = Date.now
+    let tile: RoomTile?
+}
+
+struct SingleRoomProvider: AppIntentTimelineProvider {
+    func placeholder(in context: Context) -> SingleRoomEntry {
+        SingleRoomEntry(tile: WidgetData.previewTiles().first)
+    }
+
+    func snapshot(for configuration: SelectRoomIntent, in context: Context) async -> SingleRoomEntry {
+        let entry = entry(for: configuration, in: WidgetData.tiles())
+        return entry.tile == nil && context.isPreview ? placeholder(in: context) : entry
+    }
+
+    func timeline(for configuration: SelectRoomIntent, in context: Context) async -> Timeline<SingleRoomEntry> {
+        let entry = entry(for: configuration, in: await WidgetData.freshTiles())
+        return Timeline(entries: [entry], policy: .after(WidgetData.nextRefresh))
+    }
+
+    private func entry(for configuration: SelectRoomIntent, in tiles: [RoomTile]) -> SingleRoomEntry {
+        SingleRoomEntry(tile: tiles.first { $0.id == configuration.room?.id } ?? tiles.first)
+    }
+}
+
+struct SingleRoomWidget: Widget {
+    var body: some WidgetConfiguration {
+        AppIntentConfiguration(kind: "room", intent: SelectRoomIntent.self, provider: SingleRoomProvider()) { entry in
+            SingleRoomView(tile: entry.tile)
+                .containerBackground(.background, for: .widget)
+        }
+        .configurationDisplayName("Ein Raum")
+        .description("Schalten, dimmen und Farbe ändern für einen Raum deiner Wahl.")
+        .supportedFamilies([.systemSmall, .systemMedium])
+        .contentMarginsDisabled()
+    }
+}
+
+struct SingleRoomView: View {
+    @Environment(\.widgetFamily) private var family
+    let tile: RoomTile?
+
+    private static let colors: [LightAction] = [
+        .warmWhite, .white, .color(.rot), .color(.orange), .color(.gruen), .color(.blau), .color(.lila),
+    ]
+
+    var body: some View {
+        if let tile {
+            VStack(spacing: 8) {
+                RoomSceneButton(tile: tile, layout: family == .systemMedium ? .wide : .small)
+                HStack(spacing: 8) {
+                    button(.dimmer, symbol: "sun.min.fill", tile: tile)
+                    button(.brighter, symbol: "sun.max.fill", tile: tile)
+                    if family == .systemMedium {
+                        button(.warmer, symbol: "flame.fill", tile: tile)
+                        button(.cooler, symbol: "snowflake", tile: tile)
+                    }
+                }
+                .frame(height: family == .systemMedium ? 28 : 38)
+                if family == .systemMedium {
+                    HStack(spacing: 8) {
+                        ForEach(Self.colors, id: \.self) { swatch($0, tile: tile) }
+                    }
+                    .frame(height: 24)
+                }
+            }
+            .padding(12)
+        } else {
+            SetupHint()
+        }
+    }
+
+    private func button(_ action: LightAction, symbol: String, tile: RoomTile) -> some View {
+        Button(intent: RoomActionIntent(targetID: tile.id, action: action)) {
+            Image(systemName: symbol)
+                .font(.body.weight(.semibold))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.fill.tertiary, in: .capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(tile.room.name) \(action.title)")
+    }
+
+    private func swatch(_ action: LightAction, tile: RoomTile) -> some View {
+        Button(intent: RoomActionIntent(targetID: tile.id, action: action)) {
+            Capsule()
+                .fill(LightStyle(rgb: action.previewRGB).gradient)
+                .strokeBorder(.primary.opacity(0.08))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(tile.room.name) \(action.title)")
+    }
+}

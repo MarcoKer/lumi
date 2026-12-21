@@ -1,0 +1,109 @@
+# Lumi
+
+iPhone-App für eure Govee-Lampen: Räume, Lampen aus mehreren Birnen, Szenen, Einschlaf-Timer, Widgets und Siri.
+Jede Raumkarte ist ein kleines Zimmer, in dem ihr wach seid, solange Licht brennt. In der Raumansicht kann man die Figuren antippen.
+
+## 1. Govee-API-Key holen
+
+Govee-Home-App öffnen, in die Einstellungen gehen und „Apply for API Key“ ausfüllen. Den Key gibst du
+später in Lumi ein. Er liegt dort im Schlüsselbund. Die Lampen müssen im WLAN und in deinem Govee-Konto sein,
+Bluetooth allein reicht nicht.
+
+## 2. Auf dein iPhone bringen
+
+1. `Lumi.xcodeproj` in Xcode öffnen.
+2. Xcode > Settings > Accounts: mit deiner Apple-ID anmelden.
+3. Links das Projekt anklicken und unter „Signing & Capabilities“ bei **Lumi** und **LumiWidgets** dein Team wählen.
+4. iPhone per Kabel anschließen, oben als Ziel wählen und auf Run drücken.
+5. Beim ersten Mal verlangt das iPhone den Entwicklermodus (Einstellungen > Datenschutz & Sicherheit) und
+   eventuell, dass du deinem Entwicklerprofil vertraust (Einstellungen > Allgemein > VPN & Geräteverwaltung).
+
+Meldet Xcode, dass die Bundle-ID vergeben ist: `LUMI_BUNDLE_ID` in `project.yml` ändern und `xcodegen` ausführen.
+Danach das Team neu wählen oder deine Team-ID fest bei `DEVELOPMENT_TEAM` eintragen.
+
+Mit einer kostenlosen Apple-ID läuft die App 7 Tage, dann musst du sie aus Xcode neu installieren.
+Mit dem Apple Developer Program (kostenpflichtig) hält sie ein Jahr und lässt sich über TestFlight verteilen.
+
+## 3. Einrichten
+
+1. API-Key eingeben. Jede Birne erscheint zuerst als eigene Lampe.
+2. Einstellungen > Lampen: Lampe antippen und die übrigen Birnen derselben Leuchte dazunehmen.
+   „Blinken“ zeigt dir, welche Birne welche ist.
+3. Einstellungen > Räume: Räume anlegen und Lampen zuordnen.
+4. Für schnelles Schalten zu Hause in der Govee-App bei jeder Lampe „LAN-Steuerung“ einschalten, dann in Lumi unter
+   Einstellungen > Govee auf „Schnell im WLAN“ tippen. Lumi spricht diese Lampen direkt im WLAN an, sie folgen auch
+   beim Ziehen am Regler. Alle anderen und alles von unterwegs läuft über die Govee-Cloud, das dauert etwas länger.
+
+## 4. Zweites iPhone
+
+App wie in Schritt 2 installieren. Dann auf dem ersten iPhone Einstellungen > „Einrichtung weitergeben“ und die Datei
+per AirDrop schicken. Sie enthält den API-Key. Spätere Änderungen an Räumen gleichen sich nicht automatisch ab,
+dafür die Datei einfach noch mal schicken.
+
+## Siri
+
+| Satz | Wirkung |
+| --- | --- |
+| „Lumi heller“, „Mach Lumi wärmer“, „Lumi rot“ | alle Lampen, die an sind, oder euer Standardraum |
+| „Lumi Wohnzimmer an“, „Mach Lumi Wohnzimmer rot“ | nur dieser Raum |
+| „Mach Wohnzimmer an mit Lumi“ | dasselbe, andere Reihenfolge |
+| „Mach Lumi Filmabend“, „Lumi Schlafzimmer Nachtlicht“ | Szene, auch eigene per Namen |
+| „Gute Nacht Lumi“ | alles aus |
+| „Schick ein Herz mit Lumi“ | Lampe pulsiert rosa |
+| „Frag Lumi“, dann „Wohnzimmer in 20 Minuten aus“ | Einschlaf-Timer |
+| „Frag Lumi“, dann „mach das Schlafzimmer auf 30 Prozent“ | frei sprechen |
+
+Apple verlangt den App-Namen im Satz. Ganz ohne „Lumi“ geht es mit einem eigenen Kurzbefehl: in der Kurzbefehle-App die
+Aktion „Licht steuern“ mit „Wohnzimmer an“ anlegen und den Kurzbefehl so nennen, wie du es sagen willst.
+
+## Szenen, Effekte und Timer
+
+- **Szenen**: sechs fertige Stimmungen. „Licht sichern“ speichert das aktuelle Licht als eigene Szene, lange drücken löscht sie.
+- **Govee-Effekte**: erscheinen in der Raumansicht, wenn Govee welche für eure Birnen meldet.
+- **Einschlaf-Timer** (Mond oben rechts im Raum): dimmt in Stufen und schaltet dann aus, auch bei gesperrtem iPhone. Feste Zeiten
+  oder „Eigene Dauer …“ ab 1 Minute. Der Countdown steht auf dem Sperrbildschirm und in der Dynamic Island, dort lässt er sich
+  auch stoppen. iOS kann die Befehle ein paar Sekunden später senden. Wird Lumi im App-Umschalter weggewischt, fällt der Timer aus.
+- **Aufwachlicht** (Einstellungen): wird vor der Weckzeit langsam hell, von Orange zu Weiß. Gleiche Technik wie beim Timer.
+  Mit „Probelauf“ einmal ausprobieren. Lumi plant drei bis vier Sonnenaufgänge voraus und danach von selbst weiter.
+- **Herz senden** (Herz oben rechts oder „Schick ein Herz mit Lumi“): die gewählte Lampe pulsiert dreimal rosa und
+  kehrt dann zu ihrem Licht zurück. Noch ein Herz verlängert das Pulsieren, jeder andere Befehl beendet es sofort.
+  Klappt auch von unterwegs.
+- **Feste Zeiten**, etwa morgens hell: Kurzbefehle-App > Automation > Tageszeit, dann die Aktion „Licht steuern“ wählen.
+
+## Kleinigkeiten
+
+Das Fenster zeigt Tag oder Nacht. Im Winter schneit es, im Dezember steht ein Weihnachtsbaum im Wohnzimmer, an Weihnachten
+gibt es Mützen, im Herbst fallen Blätter, an Halloween steht ein Kürbis da. Am Valentinstag und an eurem Jahrestag hängen
+Herzen im Zimmer. Haustier und Jahrestag stellt ihr unter Einstellungen > „Ihr zwei“ ein.
+
+## Widgets
+
+- **Räume**: jeder Raum ist eine Kachel, ein Tipp schaltet ihn. Klein zeigt vier Kacheln, mittel sechs, groß acht,
+  bei bis zu vier Räumen mit Zeichnung.
+- **Ein Raum**: schalten und dimmen, in Mittel auch Weißton und Farben. Raum wählen: lange drücken > Widget bearbeiten.
+- **Raum umschalten**: Taste fürs Kontrollzentrum, den Sperrbildschirm oder die Aktionstaste.
+
+## Apple Watch
+
+Lumi kommt mit der iPhone-App automatisch auf eine gekoppelte Uhr. Räume, Lampen und der Govee-Zugang werden vom iPhone
+übertragen, sobald Lumi dort einmal geöffnet ist. Danach steuert die Uhr die Lampen selbst über die Govee-Cloud.
+
+- Antippen eines Raums schaltet ihn, die drei Punkte öffnen Helligkeit, Farben und Szenen.
+- Helligkeit: Ring antippen, dann die Digital Crown drehen.
+- Herz und „Alles aus“ stehen ganz oben.
+
+Zum ersten Installieren muss die Uhr einmal für Entwickler freigeschaltet werden: iPhone per Kabel an den Mac, Uhr entsperrt
+in der Nähe, dann auf der Uhr Einstellungen > Datenschutz & Sicherheit > Entwicklermodus einschalten.
+
+## Wenn etwas nicht reagiert
+
+- „… ist offline“: Die Lampe hat kein WLAN. In der Govee-App muss ihr WLAN-Zeichen leuchten.
+- Einstellungen > Govee-Protokoll zeigt die letzten Befehle mit Dauer und Antwort, ohne API-Key.
+
+## Entwicklung
+
+Das Xcode-Projekt entsteht aus `project.yml` (`xcodegen`). `Shared` enthält Govee-Client, Datenmodell und Schaltlogik für App,
+Widget und Siri, `App` die Oberfläche, `Widgets` die Widgets, `Watch` die Uhr-App, `Tests` die Tests.
+
+Alle Befehle laufen durch `LightQueue`: pro Birne ist immer nur einer unterwegs, und der neueste gewinnt. `GoveeLAN` ist der
+schnelle Weg im WLAN, `GoveeClient` die Cloud. Aufwachlicht und Einschlaf-Timer übergeben ihre Befehle vorab an iOS.

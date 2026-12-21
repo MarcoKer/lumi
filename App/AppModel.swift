@@ -1,0 +1,408 @@
+import Foundation
+import Observation
+import UIKit
+import WidgetKit
+
+@MainActor
+@Observable
+final class AppModel {
+    private(set) var config: HomeConfig
+    private(set) var states: [String: BulbState]
+    private(set) var timers: [SleepTimer]
+    private var timerTask: Task<Void, Never>?
+    private(set) var wakeUp: WakeUpAlarm
+    /// Zählt hoch bei jedem gesendeten Herz, für die Animation.
+    private(set) var heartsSent = 0
+    var isShowingError = false
+    private(set) var errorMessage: String?
+    /// Kurzer Hinweis unten, der von selbst verschwindet, etwa wenn Lampen offline sind.
+    private(set) var notice: String?
+    private var noticeTask: Task<Void, Never>?
+    /// Wie viele Birnen gerade lokal im WLAN erreichbar sind.
+    private(set) var localBulbs = 0
+    private var lastPreview = Date.distantPast
+    private var lastBulbReload = Date.distantPast
+    private var lastSearch = Date.distantPast
+    /// Befehle, deren Ergebnis noch aussteht.
+    private var openCommands = 0
+    private var widgetTask: Task<Void, Never>?
+    private var wakeUpTask: Task<Void, Never>?
+    private var controller: LightController?
+    var isConfirmingImport = false
+    private var pendingSetup: SetupFile?
+
+    private let store = HomeStore.shared
+
+    init() {
+        config = store.loadConfig()
+        states = store.loadStates()
+        timers = store.loadTimers()
+        wakeUp = store.loadWakeUp()
+        WatchSync.shared.start()
+        // Der Stopp-Knopf auf dem Sperrbildschirm läuft außerhalb der Oberfläche.
+        NotificationCenter.default.addObserver(forName: .lumiTimersChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.timers = HomeStore.shared.loadTimers() }
+        }
+    }
+
+    var isSetUp: Bool { !config.bulbs.isEmpty }
+    var unassignedLamps: [Lamp] { config.lamps(in: nil) }
+
+    func summary(of target: LightTarget) -> LightSummary {
+        LightSummary(lamps: config.lamps(for: target), states: states)
+    }
+
+    /// Bleibt bestehen, damit nicht jeder Reglerschritt Einrichtung und Schlüsselbund neu liest.
+    private func currentController() throws -> LightController {
+        if let controller { return controller }
+        let fresh = try LightController.current()
+        controller = fresh
+        return fresh
+    }
+
+    // MARK: Einrichtung
+
+    func connect(apiKey: String) async {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            let bulbs = try await GoveeClient(apiKey: key).bulbs()
+            guard !bulbs.isEmpty else {
+                return show("Der Key funktioniert, aber in diesem Govee-Konto sind keine WLAN-Lampen.")
+            }
+            guard KeychainStore.set(apiKey: key) else {
+                return show("Der API-Key ließ sich nicht im Schlüsselbund speichern.")
+            }
+            var fresh = config.isDemo ? HomeConfig() : config
+            fresh.merge(bulbs: bulbs)
+            update { $0 = fresh }
+            await refreshStates()
+        } catch {
+            show(error)
+        }
+    }
+
+    func startDemo() {
+        update { $0 = DemoBackend.config() }
+        Task { await refreshStates() }
+    }
+
+    /// Holt die Geräteliste neu, damit neue Birnen und geänderte Fähigkeiten ankommen.
+    func reloadBulbs(silently: Bool = false) async {
+        do {
+            let bulbs = try await currentController().backend.bulbs()
+            guard !bulbs.isEmpty else {
+                if !silently { show("Govee hat gerade keine Lampen gemeldet. Deine Einrichtung bleibt unverändert.") }
+                return
+            }
+            lastBulbReload = .now
+            if bulbs != config.bulbs { update { $0.merge(bulbs: bulbs) } }
+            if !silently { await refreshStates() }
+        } catch {
+            if !silently { show(error) }
+        }
+    }
+
+    func reset() {
+        KeychainStore.set(apiKey: nil)
+        for timer in timers { cancelTimer(timer) }
+        store.reset()
+        states = [:]
+        update { $0 = HomeConfig() }
+    }
+
+    /// Einziger Weg, die Einrichtung zu ändern: speichert und sagt Widget und Siri Bescheid.
+    func update(_ change: (inout HomeConfig) -> Void) {
+        change(&config)
+        store.save(config)
+        controller = nil
+        WatchSync.shared.push()
+        WidgetCenter.shared.reloadAllTimelines()
+        LumiShortcuts.updateAppShortcutParameters()
+    }
+
+    // MARK: Weitergeben an das zweite iPhone
+
+    var setupFile: SetupFile { SetupFile(apiKey: KeychainStore.apiKey(), config: config) }
+
+    func openSetup(at url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url), let setup = try? JSONDecoder().decode(SetupFile.self, from: data) else {
+            return show("Diese Datei ist keine Lumi-Einrichtung.")
+        }
+        pendingSetup = setup
+        isConfirmingImport = true
+    }
+
+    func importPendingSetup() {
+        guard let setup = pendingSetup else { return }
+        pendingSetup = nil
+        guard KeychainStore.set(apiKey: setup.apiKey) else {
+            return show("Der API-Key ließ sich nicht im Schlüsselbund speichern.")
+        }
+        update { $0 = setup.config }
+        Task { await refreshStates() }
+    }
+
+    // MARK: Steuern
+
+    func becameActive() async {
+        config = store.loadConfig()
+        controller = nil
+        adopt(store.loadStates())
+        timers = store.loadTimers()
+        watchTimers()
+        LumiShortcuts.updateAppShortcutParameters()
+        guard isSetUp else { return await WakeUpScheduler.reschedule() }
+        await refreshStates(silently: true)
+        if Date.now.timeIntervalSince(lastBulbReload) > 600 { await reloadBulbs(silently: true) }
+        await searchIfNeeded()
+        await WakeUpScheduler.reschedule()
+    }
+
+    /// Kurz bevor iOS Lumi anhält: was noch aussteht, gleich erledigen.
+    func movedToBackground() {
+        guard let pending = wakeUpTask else { return }
+        pending.cancel()
+        wakeUpTask = nil
+        finishInBackground { await WakeUpScheduler.reschedule() }
+    }
+
+    func refreshStates(silently: Bool = false) async {
+        do {
+            adopt(try await currentController().refreshStates(of: config.bulbs))
+            countLocalBulbs()
+            WatchSync.shared.push()
+            reloadWidgets()
+        } catch {
+            if !silently { show(error) }
+        }
+    }
+
+    /// Übernimmt gespeicherte Zustände. Was seitdem getippt wurde, ist neuer und bleibt stehen.
+    private func adopt(_ fresh: [String: BulbState]) {
+        states.merge(fresh) { $1.updatedAt >= $0.updatedAt ? $1 : $0 }
+    }
+
+    /// Zeigt das Ergebnis sofort an und holt bei einem Fehler den letzten echten Zustand zurück.
+    func perform(_ action: LightAction, on target: LightTarget) {
+        do {
+            let plan = try LightPlanner.plan(action, target: target, config: config, states: states)
+            guard !plan.steps.isEmpty else { return show("Das können diese Birnen nicht.") }
+            // Vor dem `Task` einreihen, damit schnelles Tippen in der richtigen Reihenfolge ankommt.
+            let delivery = try currentController().submit(plan)
+            states.merge(plan.applied(to: states)) { _, new in new }
+            openCommands += 1
+            finishInBackground { [self] in
+                var failure: (any Error)?
+                do { try await delivery.finish() } catch { failure = error }
+                openCommands -= 1
+                if let failure {
+                    if openCommands == 0 { states = store.loadStates() }
+                    show(failure)
+                }
+                countLocalBulbs()
+                reloadWidgets()
+            }
+        } catch {
+            show(error)
+        }
+    }
+
+    /// Läuft weiter, wenn Lumi gerade verlassen wird, damit keine Lampe auf halbem Weg stehen bleibt.
+    private func finishInBackground(_ work: @escaping @MainActor () async -> Void) {
+        let application = UIApplication.shared
+        var id = UIBackgroundTaskIdentifier.invalid
+        id = application.beginBackgroundTask {
+            application.endBackgroundTask(id)
+            id = .invalid
+        }
+        Task {
+            await work()
+            if id != .invalid { application.endBackgroundTask(id) }
+            id = .invalid
+        }
+    }
+
+    /// Fasst mehrere Änderungen zusammen, das Widget braucht nur den letzten Stand.
+    private func reloadWidgets() {
+        widgetTask?.cancel()
+        widgetTask = Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+    }
+
+    // MARK: Szenen und Effekte
+
+    func saveScene(named name: String, symbol: String, for target: LightTarget) {
+        let ids = config.lamps(for: target).flatMap(\.bulbIDs)
+        let bulbs = states.filter { ids.contains($0.key) }
+        update { $0.scenes.append(CustomScene(name: name, symbol: symbol, bulbs: bulbs)) }
+    }
+
+    /// Eigene Szenen, die zu den Lampen im Ziel gehören.
+    func scenes(for target: LightTarget) -> [CustomScene] {
+        let ids = Set(config.lamps(for: target).flatMap(\.bulbIDs))
+        return config.scenes.filter { !ids.isDisjoint(with: $0.bulbs.keys) }
+    }
+
+    /// Fragt die Effekte je Modell einmal ab. Ohne Antwort bleibt der Bereich einfach unsichtbar.
+    func loadEffects(for target: LightTarget) async {
+        let bulbs = config.lamps(for: target).flatMap(config.bulbs)
+        for sku in Set(bulbs.map(\.sku)) where config.effects[sku] == nil {
+            guard let bulb = bulbs.first(where: { $0.sku == sku }),
+                  let effects = try? await currentController().backend.effects(of: bulb) else { continue }
+            update { $0.effects[sku] = effects }
+        }
+    }
+
+    // MARK: Herz und Aufwachlicht
+
+    func sendHeart() {
+        heartsSent += 1
+        do {
+            let controller = try currentController()
+            let target = config.heartTarget
+            let known = states
+            finishInBackground { [self] in
+                do {
+                    try await controller.sendHeart(to: target, known: known)
+                    adopt(store.loadStates())
+                } catch {
+                    show(error)
+                }
+            }
+        } catch {
+            show(error)
+        }
+    }
+
+    func updateWakeUp(_ change: (inout WakeUpAlarm) -> Void) {
+        change(&wakeUp)
+        store.save(wakeUp)
+        // Das Zeitrad meldet jede Zwischenstellung, geplant wird erst, wenn es stillsteht.
+        wakeUpTask?.cancel()
+        wakeUpTask = Task {
+            try? await Task.sleep(for: .milliseconds(800))
+            guard !Task.isCancelled else { return }
+            wakeUpTask = nil
+            await WakeUpScheduler.reschedule()
+        }
+    }
+
+    func wakeUpTarget() -> LightTarget {
+        wakeUp.targetID.flatMap(LightTarget.init(id:)) ?? config.heartTarget
+    }
+
+    func trialWakeUp() {
+        guard !config.isDemo else { return show("Im Beispielmodus gibt es keine echten Lampen zum Aufwecken.") }
+        let target = wakeUpTarget()
+        Task {
+            do { try await WakeUpScheduler.trial(target: target) } catch { show(error) }
+        }
+    }
+
+    // MARK: Einschlaf-Timer
+
+    func timer(for target: LightTarget) -> SleepTimer? { timers.first { $0.targetID == target.id } }
+
+    func startTimer(minutes: Int, for target: LightTarget) {
+        Task {
+            do {
+                try await SleepScheduler.start(after: Double(minutes) * 60, target: target)
+                timers = store.loadTimers()
+                watchTimers()
+            } catch {
+                show(error)
+            }
+        }
+    }
+
+    func cancelTimer(_ timer: SleepTimer) {
+        timers.removeAll { $0.id == timer.id }
+        guard let target = LightTarget(id: timer.targetID) else { return }
+        Task { await SleepScheduler.cancel(target) }
+    }
+
+    /// Solange Lumi offen ist, schaltet die App pünktlich selbst aus und wartet nicht auf iOS.
+    private func watchTimers() {
+        timerTask?.cancel()
+        guard let next = timers.min(by: { $0.end < $1.end }) else { return }
+        timerTask = Task {
+            try? await Task.sleep(for: .seconds(max(0, next.end.timeIntervalSinceNow)))
+            guard !Task.isCancelled else { return }
+            timers.removeAll { $0.id == next.id }
+            await LiveTimer.end(targetID: next.targetID)
+            if let target = LightTarget(id: next.targetID), summary(of: target).isOn { perform(.off, on: target) }
+            watchTimers()
+        }
+    }
+
+    // MARK: Lokal im WLAN
+
+    func discoverLocal() async {
+        lastSearch = .now
+        await GoveeLAN.shared.discover()
+        countLocalBulbs()
+    }
+
+    /// Sucht nur, wenn eine Lampe im WLAN fehlt, und nicht bei jedem Öffnen.
+    private func searchIfNeeded() async {
+        guard !config.isDemo, localBulbs < config.bulbs.count, Date.now.timeIntervalSince(lastSearch) > 300 else { return }
+        await discoverLocal()
+    }
+
+    private func countLocalBulbs() {
+        let count = config.bulbs.filter(GoveeLAN.shared.canReach).count
+        if localBulbs != count { localBulbs = count }
+    }
+
+    /// Schickt beim Ziehen eines Reglers laufend Werte an lokal erreichbare Lampen.
+    func preview(_ action: LightAction, on target: LightTarget) {
+        guard !config.isDemo, Date.now.timeIntervalSince(lastPreview) > 0.1,
+              let controller = try? currentController(),
+              let plan = try? LightPlanner.plan(action, target: target, config: config, states: states) else { return }
+        lastPreview = .now
+        controller.preview(plan)
+    }
+
+    /// Lässt eine Birne kurz umschalten, um sie im Raum zu finden.
+    func identify(_ bulb: Bulb) async {
+        let wasOn = states[bulb.id]?.isOn == true
+        do {
+            let controller = try currentController()
+            try await controller.execute(LightPlan(steps: [.init(bulb: bulb, commands: [.power(!wasOn)])]))
+            try await Task.sleep(for: .seconds(1.5))
+            try await controller.execute(LightPlan(steps: [.init(bulb: bulb, commands: [.power(wasOn)])]))
+        } catch {
+            show(error)
+        }
+    }
+
+    private func show(_ error: Error) {
+        if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
+        switch error as? LightError {
+        case .offline, .unreachable: showNotice(error.localizedDescription)
+        default: show(error.localizedDescription)
+        }
+    }
+
+    func showNotice(_ message: String) {
+        notice = message
+        noticeTask?.cancel()
+        noticeTask = Task {
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            notice = nil
+        }
+    }
+
+    func dismissNotice() { notice = nil }
+
+    func show(_ message: String) {
+        errorMessage = message
+        isShowingError = true
+    }
+}

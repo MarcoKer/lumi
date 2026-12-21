@@ -1,0 +1,274 @@
+import Foundation
+
+/// Welche Birne welche Befehle bekommt, ausgerechnet aus Wunsch und aktuellem Zustand.
+struct LightPlan: Sendable {
+    struct Step: Sendable {
+        var bulb: Bulb
+        var commands: [BulbCommand]
+    }
+
+    var steps: [Step] = []
+
+    func applied(to states: [String: BulbState]) -> [String: BulbState] {
+        var result: [String: BulbState] = [:]
+        for step in steps {
+            var state = states[step.bulb.id] ?? BulbState()
+            step.commands.forEach { $0.apply(to: &state) }
+            state.updatedAt = .now
+            result[step.bulb.id] = state
+        }
+        return result
+    }
+}
+
+enum LightPlanner {
+    private static let levels = [1, 5, 10, 20, 35, 50, 70, 85, 100]
+    private static let kelvinStep = 700
+
+    static func brighter(_ value: Int) -> Int { levels.first { $0 > value } ?? 100 }
+    static func dimmer(_ value: Int) -> Int { levels.last { $0 < value } ?? 1 }
+
+    static func plan(
+        _ action: LightAction, target: LightTarget, config: HomeConfig, states: [String: BulbState]
+    ) throws -> LightPlan {
+        let lamps = config.lamps(for: target)
+        guard !lamps.isEmpty else { throw LightError.nothingFound }
+
+        if action == .on || action == .off {
+            let command = BulbCommand.power(action == .on)
+            return LightPlan(steps: lamps.flatMap(config.bulbs).map { .init(bulb: $0, commands: [command]) })
+        }
+
+        if case .custom(let id) = action {
+            guard let scene = config.scenes.first(where: { $0.id == id }) else { throw LightError.nothingFound }
+            return plan(scene, bulbs: lamps.flatMap(config.bulbs), states: states)
+        }
+
+        // Farbe und Helligkeit betreffen die Lampen, die an sind. Ist im genannten Raum alles aus, gehen sie an.
+        var affected = lamps.filter { LightSummary(lamps: [$0], states: states).isOn }
+        if affected.isEmpty {
+            var isScene = false
+            if case .preset = action { isScene = true }
+            guard isScene || (config.resolve(target) != .all && action != .dimmer) else { throw LightError.noLampOn }
+            affected = lamps
+        }
+
+        // Pro Lampe einen gemeinsamen Wert, damit mehrere Birnen in einer Lampe gleich aussehen.
+        let steps = affected.enumerated().flatMap { index, lamp -> [LightPlan.Step] in
+            let current = LightSummary(lamps: [lamp], states: states)
+            return config.bulbs(of: lamp).compactMap { bulb in
+                let commands: [BulbCommand]
+                switch action {
+                case .preset(let scene):
+                    commands = supported(scene.looks[index % scene.looks.count], by: bulb)
+                case .effect(let name):
+                    commands = (config.effects[bulb.sku] ?? []).filter { $0.name == name }.prefix(1).map { .effect($0) }
+                default:
+                    commands = command(for: action, bulb: bulb, current: current).map { [$0] } ?? []
+                }
+                guard !commands.isEmpty else { return nil }
+                let isOn = states[bulb.id]?.isOn == true
+                return .init(bulb: bulb, commands: isOn ? commands : [.power(true)] + commands)
+            }
+        }
+        return LightPlan(steps: steps)
+    }
+
+    private static func plan(_ scene: CustomScene, bulbs: [Bulb], states: [String: BulbState]) -> LightPlan {
+        LightPlan(steps: bulbs.compactMap { bulb in
+            guard let saved = scene.bulbs[bulb.id] else { return nil }
+            guard saved.isOn == true else { return .init(bulb: bulb, commands: [.power(false)]) }
+            var commands: [BulbCommand] = states[bulb.id]?.isOn == true ? [] : [.power(true)]
+            if let kelvin = saved.kelvin { commands.append(.kelvin(kelvin)) } else if let rgb = saved.rgb { commands.append(.rgb(rgb)) }
+            if let brightness = saved.brightness { commands.append(.brightness(brightness)) }
+            return .init(bulb: bulb, commands: commands)
+        })
+    }
+
+    /// Reine Weißbirnen bekommen statt einer Farbe warmes Licht.
+    private static func supported(_ look: PresetScene.Look, by bulb: Bulb) -> [BulbCommand] {
+        var commands: [BulbCommand] = []
+        switch look.tone {
+        case .rgb where !bulb.supportsColor:
+            if bulb.supportsKelvin { commands.append(.kelvin(bulb.clampKelvin(2700))) }
+        case .kelvin(let value):
+            if bulb.supportsKelvin { commands.append(.kelvin(bulb.clampKelvin(value))) }
+        default: commands.append(look.tone)
+        }
+        if bulb.supportsBrightness { commands.append(.brightness(look.brightness)) }
+        return commands
+    }
+
+    private static func command(for action: LightAction, bulb: Bulb, current: LightSummary) -> BulbCommand? {
+        func brightness(_ value: Int) -> BulbCommand? {
+            bulb.supportsBrightness ? .brightness(min(max(value, 1), 100)) : nil
+        }
+        func kelvin(_ value: Int) -> BulbCommand? {
+            bulb.supportsKelvin ? .kelvin(bulb.clampKelvin(value)) : nil
+        }
+        func rgb(_ value: Int) -> BulbCommand? { bulb.supportsColor ? .rgb(value) : nil }
+
+        switch action {
+        case .on: return .power(true)
+        case .off: return .power(false)
+        case .brighter: return brightness(brighter(current.brightness ?? 50))
+        case .dimmer: return brightness(dimmer(current.brightness ?? 50))
+        case .warmer: return kelvin((current.kelvin ?? 4000) - kelvinStep)
+        case .cooler: return kelvin((current.kelvin ?? 4000) + kelvinStep)
+        case .brightness(let value): return brightness(value)
+        case .kelvin(let value): return kelvin(value)
+        case .color(let color): return rgb(color.rgb)
+        case .rgb(let value): return rgb(value)
+        case .preset, .custom, .effect: return nil
+        }
+    }
+}
+
+struct LightController: Sendable {
+    let store: HomeStore
+    let backend: any LightBackend
+    /// Schneller Weg im WLAN. Was darüber nicht bestätigt wird, geht über `backend`.
+    var lan: GoveeLAN?
+    /// App und Siri teilen sich eine Warteschlange, damit Befehle in der richtigen Reihenfolge ankommen.
+    var queue = LightQueue()
+
+    static func current(store: HomeStore = .shared) throws -> LightController {
+        if store.loadConfig().isDemo { return LightController(store: store, backend: DemoBackend(store: store), queue: .shared) }
+        guard let key = KeychainStore.apiKey() else { throw LightError.notSetUp }
+        #if os(iOS)
+        return LightController(store: store, backend: GoveeClient(apiKey: key), lan: .shared, queue: .shared)
+        #else
+        return LightController(store: store, backend: GoveeClient(apiKey: key), queue: .shared)
+        #endif
+    }
+
+    var transport: LightQueue.Transport {
+        LightQueue.Transport(
+            local: { [lan] commands, bulb, verify in
+                guard let lan else { return commands }
+                let possible = commands.filter { GoveeLAN.message(for: $0) != nil }
+                return await lan.send(possible, to: bulb, verify: verify) ? commands.filter { !possible.contains($0) } : commands
+            },
+            cloud: { [backend] command, bulb in try await backend.send(command, to: bulb) },
+            finished: { [store] bulb, delivered, error in
+                store.update(bulb.id) { state in
+                    if error == nil {
+                        delivered.forEach { $0.apply(to: &state) }
+                        state.isOnline = true
+                    } else if (error as? LightError)?.isOffline == true {
+                        // Damit die Birne nicht mit ihrem alten Stand als „an“ gilt.
+                        state.isOnline = false
+                    } else {
+                        return false
+                    }
+                    state.updatedAt = .now
+                    return true
+                }
+            }
+        )
+    }
+
+    /// Während des Ziehens: nur an lokal erreichbare Lampen, ohne Bestätigung und ohne Cloud.
+    func preview(_ plan: LightPlan) {
+        guard let lan else { return }
+        let transport = transport
+        for step in plan.steps where lan.canReach(step.bulb) { queue.preview(step.commands, to: step.bulb, via: transport) }
+    }
+
+    /// Fragt den echten Zustand ab, erst im WLAN, sonst über die Cloud.
+    /// Birnen, die nicht antworten, behalten ihren letzten bekannten Stand.
+    @discardableResult
+    func refreshStates(of bulbs: [Bulb]) async throws -> [String: BulbState] {
+        let started = Date.now
+        var fresh: [String: BulbState] = [:]
+        var firstError: Error?
+        await withTaskGroup(of: (String, Result<BulbState, Error>).self) { group in
+            // Während ein Herz oder ein Befehl läuft, meldet die Birne nur einen Zwischenstand.
+            for bulb in bulbs where !queue.isBusy(bulb.id) {
+                group.addTask { [lan, backend] in
+                    do {
+                        if let state = await lan?.state(of: bulb) { return (bulb.id, .success(state)) }
+                        return (bulb.id, .success(try await backend.state(of: bulb)))
+                    } catch {
+                        return (bulb.id, .failure(error))
+                    }
+                }
+            }
+            for await (id, result) in group {
+                switch result {
+                case .success(var state):
+                    state.updatedAt = started
+                    if !queue.isBusy(id) { fresh[id] = state }
+                case .failure(let error): firstError = firstError ?? error
+                }
+            }
+        }
+        store.merge(states: fresh)
+        if fresh.isEmpty, let firstError { throw firstError }
+        return store.loadStates()
+    }
+
+    /// Reiht den Plan ein, bevor die Funktion zurückkehrt. So zählt die Reihenfolge, in der getippt wurde.
+    func submit(_ plan: LightPlan) -> LightDelivery {
+        let (results, continuation) = AsyncStream<(String, (any Error)?)>.makeStream()
+        let transport = transport
+        for step in plan.steps {
+            queue.send(step.commands, to: step.bulb, via: transport) { continuation.yield((step.bulb.id, $0)) }
+        }
+        return LightDelivery(plan: plan, results: results, started: .now)
+    }
+
+    /// Schickt den Plan ab und wartet, bis er angekommen ist.
+    func execute(_ plan: LightPlan) async throws { try await submit(plan).finish() }
+
+    /// Kompletter Ablauf für Siri und Widget.
+    /// - Returns: Satz, den Siri vorliest.
+    @discardableResult
+    func run(_ action: LightAction, on target: LightTarget) async throws -> String {
+        let config = store.loadConfig()
+        var states = store.loadStates()
+        if action != .on, action != .off {
+            let bulbs = config.lamps(for: target).flatMap(config.bulbs)
+            states = (try? await refreshStates(of: bulbs)) ?? states
+        }
+        let plan = try LightPlanner.plan(action, target: target, config: config, states: states)
+        guard !plan.steps.isEmpty else { throw LightError.server("Das können diese Birnen nicht.") }
+        try await execute(plan)
+
+        let name = config.name(of: target)
+        let verb = config.resolve(target) == .all ? "sind" : "ist"
+        let level = LightSummary(lamps: config.lamps(for: target), states: store.loadStates()).brightness
+        switch action {
+        case .brighter, .dimmer, .brightness: return "\(name) \(verb) jetzt auf \(level ?? 100) Prozent."
+        case .preset, .custom, .effect: return "\(config.title(of: action)) ist an."
+        default: return "\(name) \(verb) jetzt \(action.title)."
+        }
+    }
+}
+
+/// Ein abgeschickter Plan, dessen Ergebnis noch aussteht.
+struct LightDelivery: Sendable {
+    fileprivate let plan: LightPlan
+    fileprivate let results: AsyncStream<(String, (any Error)?)>
+    fileprivate let started: Date
+
+    /// Wartet auf alle Birnen und meldet, welche nicht erreichbar waren.
+    func finish() async throws {
+        guard !plan.steps.isEmpty else { return }
+        var failed: [String: any Error] = [:]
+        var count = 0
+        for await (id, error) in results {
+            if let error { failed[id] = error }
+            count += 1
+            if count == plan.steps.count { break }
+        }
+        let duration = Int(Date.now.timeIntervalSince(started) * 1000)
+        GoveeLog.note("Befehl an \(plan.steps.count) Birnen fertig nach \(duration) ms, \(failed.count) Fehler")
+
+        guard !failed.isEmpty else { return }
+        let names = plan.steps.filter { failed[$0.bulb.id] != nil }.map(\.bulb.name)
+        if failed.values.allSatisfy({ ($0 as? LightError)?.isOffline == true }) { throw LightError.offline(names) }
+        if failed.count == plan.steps.count, let first = failed.values.first { throw first }
+        throw LightError.unreachable(names)
+    }
+}

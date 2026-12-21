@@ -1,0 +1,450 @@
+import SwiftUI
+
+struct SettingsView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var isConfirmingReset = false
+    @State private var isReloading = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    NavigationLink { RoomsEditor() } label: {
+                        LabeledContent("Räume", value: "\(model.config.rooms.count)")
+                    }
+                    NavigationLink { LampsEditor() } label: {
+                        LabeledContent("Lampen", value: "\(model.config.lamps.count)")
+                    }
+                } footer: {
+                    Text("Unter Lampen fasst du mehrere Birnen zu einer Lampe zusammen und ordnest sie einem Raum zu.")
+                }
+
+                SiriSection()
+                WakeUpSection()
+                PersonalSection()
+
+                Section {
+                    ShareLink(item: model.setupFile, preview: SharePreview("Lumi-Einrichtung")) {
+                        Label("Einrichtung weitergeben", systemImage: "square.and.arrow.up")
+                    }
+                } header: {
+                    Text("Zweites iPhone")
+                } footer: {
+                    Text("Am besten per AirDrop. Die Datei enthält deinen Govee-Zugang, schick sie also nur an Leute, die deine Lampen steuern dürfen.")
+                }
+
+                Section("Govee") {
+                    if model.config.isDemo {
+                        Text("Du nutzt gerade Beispiellampen.").foregroundStyle(.secondary)
+                    } else {
+                        Button {
+                            Task {
+                                isReloading = true
+                                await model.reloadBulbs()
+                                isReloading = false
+                            }
+                        } label: {
+                            HStack {
+                                Text("Neue Birnen suchen")
+                                if isReloading { Spacer(); ProgressView() }
+                            }
+                        }
+                        .disabled(isReloading)
+                        LocalControlRow()
+                        NavigationLink("Govee-Protokoll") { GoveeLogView() }
+                    }
+                    Button(model.config.isDemo ? "Eigene Lampen verbinden" : "Lumi zurücksetzen", role: model.config.isDemo ? nil : .destructive) {
+                        isConfirmingReset = true
+                    }
+                    .confirmationDialog("Alle Räume, Lampen und der Govee-Zugang werden von diesem iPhone gelöscht.",
+                                        isPresented: $isConfirmingReset, titleVisibility: .visible) {
+                        Button("Zurücksetzen", role: .destructive) {
+                            model.reset()
+                            dismiss()
+                        }
+                    }
+                }
+            }
+            .tint(.accentColor)
+            .navigationTitle("Einstellungen")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+        }
+    }
+}
+
+private struct PersonalSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Section {
+            Picker("Herz geht an", selection: Binding(
+                get: { model.config.heartTarget.id },
+                set: { id in model.update { $0.heartTargetID = id } }
+            )) {
+                ForEach(model.config.rooms) { Text($0.name).tag(LightTarget.room($0.id).id) }
+                Text("Alle Lampen").tag(LightTarget.all.id)
+            }
+            Picker("Haustier", selection: Binding(get: { model.config.pet }, set: { pet in model.update { $0.pet = pet } })) {
+                ForEach(HomeConfig.Pet.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            Toggle("Jahrestag", isOn: Binding(
+                get: { model.config.anniversary != nil },
+                set: { on in model.update { $0.anniversary = on ? ($0.anniversary ?? .now) : nil } }
+            ))
+            if let date = model.config.anniversary {
+                DatePicker("Datum", selection: Binding(get: { date }, set: { new in model.update { $0.anniversary = new } }),
+                           displayedComponents: .date)
+            }
+        } header: {
+            Text("Ihr zwei")
+        } footer: {
+            Text("Das Herz lässt die Lampe dreimal rosa pulsieren, auch von unterwegs. Am Jahrestag schmücken Herzen eure Zimmer.")
+        }
+    }
+}
+
+private struct WakeUpSection: View {
+    @Environment(AppModel.self) private var model
+    private static let days = [(2, "Mo"), (3, "Di"), (4, "Mi"), (5, "Do"), (6, "Fr"), (7, "Sa"), (1, "So")]
+
+    var body: some View {
+        let alarm = model.wakeUp
+        Section {
+            Toggle("Aufwachlicht", isOn: Binding(get: { alarm.isOn }, set: { on in model.updateWakeUp { $0.isOn = on } }))
+            if alarm.isOn {
+                DatePicker("Hell um", selection: Binding(
+                    get: { Calendar.current.date(bySettingHour: alarm.hour, minute: alarm.minute, second: 0, of: .now) ?? .now },
+                    set: { date in
+                        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+                        model.updateWakeUp { $0.hour = parts.hour ?? 7; $0.minute = parts.minute ?? 0 }
+                    }
+                ), displayedComponents: .hourAndMinute)
+                HStack(spacing: 6) {
+                    ForEach(Self.days, id: \.0) { day, label in
+                        let isOn = alarm.weekdays.contains(day)
+                        Button(label) { model.updateWakeUp { $0.weekdays.formSymmetricDifference([day]) } }
+                            .font(.footnote.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                            .foregroundStyle(isOn ? .white : .primary)
+                            .background(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.fill.tertiary), in: .capsule)
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(isOn ? .isSelected : [])
+                    }
+                }
+                Picker("Raum", selection: Binding(
+                    get: { model.wakeUpTarget().id },
+                    set: { id in model.updateWakeUp { $0.targetID = id } }
+                )) {
+                    ForEach(model.config.rooms) { Text($0.name).tag(LightTarget.room($0.id).id) }
+                    Text("Alle Lampen").tag(LightTarget.all.id)
+                }
+                Picker("Sonnenaufgang", selection: Binding(get: { alarm.minutes }, set: { m in model.updateWakeUp { $0.minutes = m } })) {
+                    ForEach([10, 20, 30], id: \.self) { Text("\($0) Minuten").tag($0) }
+                }
+                Button("Probelauf: in 10 Sekunden, 2 Minuten lang") { model.trialWakeUp() }
+            }
+        } header: {
+            Text("Aufwachlicht")
+        } footer: {
+            Text("Wird langsam hell wie ein Sonnenaufgang. iOS schickt die Befehle selbst, auch bei gesperrtem iPhone. Lumi dafür nicht im App-Umschalter wegwischen.")
+        }
+    }
+}
+
+private struct SiriSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let room = model.config.rooms.first?.name ?? "Wohnzimmer"
+        Section {
+            Text("„Hey Siri, Lumi heller“")
+            Text("„Hey Siri, mach Lumi \(room) rot“")
+            Text("„Hey Siri, frag Lumi“, dann frei sprechen")
+            Text("„Hey Siri, schick ein Herz mit Lumi“")
+            Picker("Ohne Raum gilt", selection: Binding(
+                get: { model.config.siriRoomID },
+                set: { id in model.update { $0.siriRoomID = id } }
+            )) {
+                Text("Alle Lampen").tag(UUID?.none)
+                ForEach(model.config.rooms) { Text($0.name).tag(UUID?.some($0.id)) }
+            }
+        } header: {
+            Text("Siri")
+        } footer: {
+            Text("„Lumi“ gehört in den Satz, damit Siri weiß, welche App gemeint ist. Ohne Raum ändern Farbe und Helligkeit nur Lampen, die gerade an sind.")
+        }
+    }
+}
+
+struct RoomsEditor: View {
+    @Environment(AppModel.self) private var model
+    @State private var editedRoom: Room?
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(model.config.rooms) { room in
+                    Button { editedRoom = room } label: {
+                        HStack {
+                            Label(room.name, systemImage: room.symbol)
+                            Spacer()
+                            Text("\(model.config.lamps(in: room.id).count) Lampen").foregroundStyle(.secondary)
+                        }
+                    }
+                    .tint(.primary)
+                }
+                .onDelete { offsets in
+                    let ids = offsets.map { model.config.rooms[$0].id }
+                    model.update { config in ids.forEach { config.delete(roomID: $0) } }
+                }
+                .onMove { from, to in model.update { $0.rooms.move(fromOffsets: from, toOffset: to) } }
+                Button("Raum hinzufügen", systemImage: "plus") { editedRoom = Room(name: "") }
+            } footer: {
+                Text("Die Reihenfolge gilt auch im Widget. Das mittlere zeigt die ersten sechs Räume, das große acht.")
+            }
+        }
+        .navigationTitle("Räume")
+        .toolbar { EditButton() }
+        .sheet(item: $editedRoom) { RoomEditor(room: $0) }
+    }
+}
+
+private struct RoomEditor: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State var room: Room
+    @State private var lampIDs: Set<UUID> = []
+
+    private static let symbols = [
+        "sofa.fill", "bed.double.fill", "fork.knife", "shower.fill", "desktopcomputer",
+        "door.left.hand.closed", "figure.and.child.holdinghands", "washer.fill", "tree.fill", "lightbulb.fill",
+    ]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Name") { TextField("z. B. Wohnzimmer", text: $room.name) }
+                Section("Symbol") {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 5), spacing: 12) {
+                        ForEach(Self.symbols, id: \.self) { symbol in
+                            Button { room.symbol = symbol } label: {
+                                Image(systemName: symbol)
+                                    .frame(width: 44, height: 44)
+                                    .foregroundStyle(room.symbol == symbol ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                                    .background(room.symbol == symbol ? AnyShapeStyle(.tint) : AnyShapeStyle(.fill.tertiary), in: .circle)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(room.symbol == symbol ? .isSelected : [])
+                        }
+                    }
+                }
+                Section("Lampen in diesem Raum") {
+                    ForEach(model.config.lamps) { lamp in
+                        CheckRow(isOn: lampIDs.contains(lamp.id)) { lampIDs.formSymmetricDifference([lamp.id]) } label: {
+                            Text(lamp.name)
+                            if let other = model.config.room(lamp.roomID), other.id != room.id {
+                                Text("Jetzt in \(other.name)").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle(room.name.isEmpty ? "Neuer Raum" : room.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Sichern", action: save).disabled(room.name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onAppear { lampIDs = Set(model.config.lamps(in: room.id).map(\.id)) }
+        }
+    }
+
+    private func save() {
+        room.name = room.name.trimmingCharacters(in: .whitespaces)
+        model.update { config in
+            if let index = config.rooms.firstIndex(where: { $0.id == room.id }) {
+                config.rooms[index] = room
+            } else {
+                config.rooms.append(room)
+            }
+            for index in config.lamps.indices {
+                if lampIDs.contains(config.lamps[index].id) {
+                    config.lamps[index].roomID = room.id
+                } else if config.lamps[index].roomID == room.id {
+                    config.lamps[index].roomID = nil
+                }
+            }
+        }
+        dismiss()
+    }
+}
+
+struct LampsEditor: View {
+    @Environment(AppModel.self) private var model
+    @State private var editedLamp: Lamp?
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(model.config.lamps) { lamp in
+                    Button { editedLamp = lamp } label: {
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(lamp.name)
+                                Text(model.config.room(lamp.roomID)?.name ?? "Ohne Raum")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text(lamp.bulbIDs.count == 1 ? "1 Birne" : "\(lamp.bulbIDs.count) Birnen")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .tint(.primary)
+                }
+            } footer: {
+                Text("Tippe eine Lampe an, um weitere Birnen dazuzunehmen.")
+            }
+        }
+        .navigationTitle("Lampen")
+        .sheet(item: $editedLamp) { LampEditor(lamp: $0) }
+    }
+}
+
+private struct LampEditor: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State var lamp: Lamp
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Name") { TextField("z. B. Deckenlampe", text: $lamp.name) }
+                Section {
+                    Picker("Raum", selection: $lamp.roomID) {
+                        Text("Ohne Raum").tag(UUID?.none)
+                        ForEach(model.config.rooms) { Text($0.name).tag(UUID?.some($0.id)) }
+                    }
+                }
+                Section {
+                    ForEach(model.config.bulbs) { bulb in
+                        HStack {
+                            CheckRow(isOn: lamp.bulbIDs.contains(bulb.id)) { toggle(bulb) } label: {
+                                Text(bulb.name)
+                                if let other = owner(of: bulb) {
+                                    Text("Jetzt in \(other.name)").font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            Button("Blinken") { Task { await model.identify(bulb) } }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .accessibilityLabel("\(bulb.name) blinken lassen")
+                        }
+                    }
+                } header: {
+                    Text("Birnen in dieser Lampe")
+                } footer: {
+                    Text("„Blinken“ schaltet die Birne kurz um, damit du siehst, welche es ist.")
+                }
+            }
+            .navigationTitle(lamp.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Sichern") {
+                        lamp.name = lamp.name.trimmingCharacters(in: .whitespaces)
+                        model.update { $0.save(lamp: lamp) }
+                        dismiss()
+                    }
+                    .disabled(lamp.name.trimmingCharacters(in: .whitespaces).isEmpty || lamp.bulbIDs.isEmpty)
+                }
+            }
+        }
+    }
+
+    /// Andere Lampe mit mehreren Birnen, aus der diese Birne herausgelöst würde.
+    private func owner(of bulb: Bulb) -> Lamp? {
+        model.config.lamps.first { $0.id != lamp.id && $0.bulbIDs.count > 1 && $0.bulbIDs.contains(bulb.id) }
+    }
+
+    private func toggle(_ bulb: Bulb) {
+        if lamp.bulbIDs.contains(bulb.id) {
+            lamp.bulbIDs.removeAll { $0 == bulb.id }
+        } else {
+            lamp.bulbIDs.append(bulb.id)
+        }
+    }
+}
+
+private struct CheckRow<Label: View>: View {
+    let isOn: Bool
+    let action: () -> Void
+    @ViewBuilder let label: Label
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                VStack(alignment: .leading) { label }
+                Spacer(minLength: 0)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// Die letzten Anfragen an Govee und deren Antworten, ohne API-Key.
+private struct GoveeLogView: View {
+    @State private var text = GoveeLog.read()
+
+    var body: some View {
+        ScrollView {
+            Text(text.isEmpty ? "Noch nichts aufgezeichnet." : text)
+                .font(.caption2.monospaced())
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+        }
+        .navigationTitle("Govee-Protokoll")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ShareLink(item: text)
+            Button("Neu laden", systemImage: "arrow.clockwise") { text = GoveeLog.read() }
+        }
+    }
+}
+
+/// Zeigt, wie viele Lampen lokal im WLAN erreichbar sind, und sucht neu.
+private struct LocalControlRow: View {
+    @Environment(AppModel.self) private var model
+    @State private var isSearching = false
+
+    var body: some View {
+        Button {
+            Task {
+                isSearching = true
+                await model.discoverLocal()
+                isSearching = false
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Schnell im WLAN: \(model.localBulbs) von \(model.config.bulbs.count)")
+                    if isSearching { Spacer(); ProgressView() }
+                }
+                Text("Lokal reagieren Lampen sofort statt nach 2 bis 3 Sekunden. Dafür in der Govee-App bei jeder Lampe „LAN-Steuerung“ einschalten, dann hier tippen.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .tint(.primary)
+        .disabled(isSearching)
+    }
+}

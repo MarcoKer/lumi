@@ -1,0 +1,110 @@
+import Foundation
+import Security
+
+/// Gemeinsamer Speicher von App, Widget und Siri (App Group).
+struct HomeStore: Sendable {
+    let directory: URL
+
+    static let appGroup = Bundle.main.object(forInfoDictionaryKey: "LumiAppGroup") as? String
+
+    static let shared: HomeStore = {
+        let files = FileManager.default
+        let container = appGroup.flatMap { files.containerURL(forSecurityApplicationGroupIdentifier: $0) }
+        return HomeStore(directory: container ?? URL.applicationSupportDirectory)
+    }()
+
+    private static let lock = NSLock()
+    private var configURL: URL { directory.appending(path: "config.json") }
+    private var statesURL: URL { directory.appending(path: "states.json") }
+
+    private var timersURL: URL { directory.appending(path: "timers.json") }
+
+    private var wakeUpURL: URL { directory.appending(path: "wakeup.json") }
+    private var lanURL: URL { directory.appending(path: "lan.json") }
+
+    /// Lokale WLAN-Adressen der Lampen, Schlüssel ist die Govee-Geräte-ID.
+    func loadLANAddresses() -> [String: String] { read(lanURL) ?? [:] }
+    func saveLANAddresses(_ addresses: [String: String]) { write(addresses, to: lanURL) }
+
+    /// Pro iPhone, damit nicht beide Telefone dieselbe Weckzeit doppelt schicken.
+    func loadWakeUp() -> WakeUpAlarm { read(wakeUpURL) ?? WakeUpAlarm() }
+    func save(_ alarm: WakeUpAlarm) { write(alarm, to: wakeUpURL) }
+
+    func loadTimers() -> [SleepTimer] { (read(timersURL) ?? []).filter { $0.end > .now } }
+    func save(_ timers: [SleepTimer]) { write(timers, to: timersURL) }
+
+    func loadConfig() -> HomeConfig { read(configURL) ?? HomeConfig() }
+    func save(_ config: HomeConfig) { write(config, to: configURL) }
+    func loadStates() -> [String: BulbState] { read(statesURL) ?? [:] }
+
+    /// Übernimmt abgefragte Zustände, damit App und Widget sich nicht gegenseitig überschreiben.
+    /// Was seit der Abfrage geschaltet wurde, ist neuer und bleibt.
+    func merge(states: [String: BulbState]) {
+        guard !states.isEmpty else { return }
+        Self.lock.withLock {
+            write(loadStates().merging(states) { $1.updatedAt >= $0.updatedAt ? $1 : $0 }, to: statesURL)
+        }
+    }
+
+    /// Ändert den Zustand einer Birne.
+    /// - Parameter change: Liefert `false`, wenn doch nichts zu speichern ist.
+    func update(_ bulbID: String, _ change: (inout BulbState) -> Bool) {
+        Self.lock.withLock {
+            var states = loadStates()
+            var state = states[bulbID] ?? BulbState()
+            guard change(&state) else { return }
+            states[bulbID] = state
+            write(states, to: statesURL)
+        }
+    }
+
+    func reset() {
+        try? FileManager.default.removeItem(at: configURL)
+        try? FileManager.default.removeItem(at: statesURL)
+        try? FileManager.default.removeItem(at: timersURL)
+        try? FileManager.default.removeItem(at: wakeUpURL)
+    }
+
+    private func read<Value: Decodable>(_ url: URL) -> Value? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(Value.self, from: data)
+    }
+
+    private func write(_ value: some Encodable, to url: URL) {
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        guard let data = try? JSONEncoder().encode(value) else { return }
+        // Muss auch bei gesperrtem iPhone lesbar sein, sonst scheitern Siri und Widget.
+        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+}
+
+/// Der Govee-API-Key liegt im Schlüsselbund, nicht in den Einstellungsdateien.
+enum KeychainStore {
+    private static var query: [String: Any] {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "govee-api-key",
+            kSecAttrAccount as String: "default",
+        ]
+        if let group = HomeStore.appGroup { query[kSecAttrAccessGroup as String] = group }
+        return query
+    }
+
+    static func apiKey() -> String? {
+        var request = query
+        request[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess else { return nil }
+        return (result as? Data).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    @discardableResult
+    static func set(apiKey: String?) -> Bool {
+        SecItemDelete(query as CFDictionary)
+        guard let apiKey else { return true }
+        var item = query
+        item[kSecValueData as String] = Data(apiKey.utf8)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+    }
+}
