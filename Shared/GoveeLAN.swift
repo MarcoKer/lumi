@@ -166,6 +166,9 @@ final class GoveeLAN: @unchecked Sendable {
             await transmit(messages, to: ip)
             return true
         }
+        // Über alle Versuche hinweg zuhören, damit auch eine langsame Antwort noch zählt.
+        queue.sync { listeners += 1 }
+        defer { queue.sync { stopListening() } }
         var hasAnswered = false
         for attempt in 0..<3 {
             await transmit(messages, to: ip)
@@ -186,6 +189,8 @@ final class GoveeLAN: @unchecked Sendable {
     /// Fragt die Lampe direkt nach ihrem Zustand.
     func state(of bulb: Bulb) async -> BulbState? {
         guard let ip = address(of: bulb.id) else { return nil }
+        queue.sync { listeners += 1 }
+        defer { queue.sync { stopListening() } }
         for _ in 0..<2 {
             guard let status = await ask(ip) else { continue }
             return BulbState(

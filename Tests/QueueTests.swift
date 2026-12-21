@@ -173,6 +173,7 @@ private final class FakeLamp: @unchecked Sendable {
     private var state = BulbState(isOn: false, brightness: 40, kelvin: 3000)
     private var isSilent = false
     private var dropEvery = 0
+    private var replyDelay = 0.0
     private var received = 0
 
     init(ports: GoveeLAN.Ports) {
@@ -199,8 +200,8 @@ private final class FakeLamp: @unchecked Sendable {
     deinit { source.cancel() }
 
     var current: BulbState { queue.sync { state } }
-    func behave(silent: Bool = false, dropEvery: Int = 0) {
-        queue.sync { isSilent = silent; self.dropEvery = dropEvery }
+    func behave(silent: Bool = false, dropEvery: Int = 0, replyDelay: TimeInterval = 0) {
+        queue.sync { isSilent = silent; self.dropEvery = dropEvery; self.replyDelay = replyDelay }
     }
 
     private static func address(port: UInt16) -> sockaddr_in {
@@ -229,11 +230,13 @@ private final class FakeLamp: @unchecked Sendable {
                     "color": ["r": 0, "g": 0, "b": 0], "colorTemInKelvin": state.kelvin ?? 0,
                 ]
                 let reply = try! JSONSerialization.data(withJSONObject: ["msg": ["cmd": "devStatus", "data": status]])
-                var target = Self.address(port: replyPort)
-                reply.withUnsafeBytes { bytes in
-                    withUnsafePointer(to: &target) {
-                        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                            _ = sendto(descriptor, bytes.baseAddress, bytes.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                queue.asyncAfter(deadline: .now() + replyDelay) { [self] in
+                    var target = Self.address(port: replyPort)
+                    reply.withUnsafeBytes { bytes in
+                        withUnsafePointer(to: &target) {
+                            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                                _ = sendto(descriptor, bytes.baseAddress, bytes.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                            }
                         }
                     }
                 }
@@ -274,6 +277,16 @@ struct LocalNetworkTests {
         lamp.behave(dropEvery: 3)
         #expect(await lan.send([.power(true)], to: bulb, verify: true))
         #expect(lan.canReach(bulb))
+    }
+
+    /// Die Deckenlampe antwortet beim Farbwechsel manchmal erst nach der ersten Nachfrage.
+    @Test func slowAnswerStillCounts() async {
+        let lamp = FakeLamp(ports: ports), lan = makeLAN()
+        lamp.behave(replyDelay: 0.4)
+        let (arrived, duration) = await measure { await lan.send([.kelvin(2700), .brightness(40)], to: bulb, verify: true) }
+        #expect(arrived && duration < .milliseconds(800))
+        #expect(lan.canReach(bulb))
+        #expect(await lan.state(of: bulb)?.brightness == 40)
     }
 
     @Test func silentLampFallsBackOnceAndRecovers() async throws {
