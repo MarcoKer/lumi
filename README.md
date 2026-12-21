@@ -24,8 +24,8 @@ when the light goes on.
   "a bit more blue", "what's still on?" A rule-based parser handles everyday sentences. Anything it does not know goes to Apple's on-device
   language model, if the iPhone has one.
 - **Siri, widgets and Control Center.** Switch rooms from the Home Screen, the Lock Screen or by voice.
-- **Wake-up light and sleep timer.** Commands are handed to iOS in advance and run while the phone is locked, with a countdown on
-  the Lock Screen and in the Dynamic Island.
+- **Wake-up light and sleep timer.** The light changes in many tiny steps, from deep red to bright white in the morning and down
+  to 1 % at night. The steps are handed to iOS in advance and run while the phone is locked. Switching a lamp yourself always wins.
 - **Scenes and Govee effects.** Six built-in moods, your own saved scenes, and the effects your lamps offer.
 - **HomeKit plugs.** Outlets from Apple Home can join a room.
 - **Playful details.** Snow in winter, a Christmas tree in December, a pet of your choice, and a heart button that makes a lamp
@@ -60,6 +60,7 @@ The [German guide](README.de.md) covers everything in more detail, including Sir
 | [`Shared/GoveeLAN.swift`](Shared/GoveeLAN.swift) | Local control over UDP: discovery, confirmation, retries and fallback. |
 | [`Shared/GoveeClient.swift`](Shared/GoveeClient.swift) | Client for the official Govee cloud API. |
 | [`Shared/CommandParser.swift`](Shared/CommandParser.swift) | Turns spoken German into commands. |
+| [`Shared/Fade.swift`](Shared/Fade.swift) | The curves for falling asleep and waking up, matched to how the eye sees brightness. |
 | [`Shared/WakeUp.swift`](Shared/WakeUp.swift) | Plans sunrises as background transfers that iOS sends by itself. |
 | [`Shared/RoomScene.swift`](Shared/RoomScene.swift) | Draws the rooms and characters in code, without image files. |
 

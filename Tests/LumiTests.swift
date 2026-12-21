@@ -153,12 +153,6 @@ struct PlannerTests {
         #expect(try LightPlanner.plan(.effect("Aurora"), target: room("Küche", in: config), config: config, states: [:]).steps.isEmpty)
     }
 
-    @Test func sleepTimerFadesThenTurnsOff() {
-        let steps = SleepScheduler.steps(for: DemoBackend.bulbs, states: ["demo-4": on], duration: 1000)
-        #expect(steps.map(\.delay) == [400, 650, 850, 1000])
-        #expect(steps.map(\.command) == [.brightness(30), .brightness(17), .brightness(7), .power(false)])
-    }
-
     @Test func ladderHasNoDeadEnds() {
         #expect(LightPlanner.brighter(100) == 100)
         #expect(LightPlanner.dimmer(1) == 1)
@@ -239,15 +233,6 @@ struct ExtrasTests {
         #expect(SceneDecor.current(date("2027-05-08 09:00"), config: config, calendar: calendar).hearts)
         #expect(SceneDecor.greeting(date("2027-05-08 09:00"), config: config, calendar: calendar) == "Alles Liebe zum Jahrestag")
         #expect(SceneDecor.greeting(date("2026-12-31 22:00"), config: config, calendar: calendar) == "Guten Rutsch")
-    }
-
-    @Test func wakeUpBrightensOverTime() {
-        let steps = WakeUpScheduler.steps(for: [DemoBackend.bulbs[0]], duration: 1200)
-        let levels = steps.compactMap { step -> Int? in if case .brightness(let value) = step.command { return value } else { return nil } }
-        #expect(steps.first?.command == .power(true) && steps.first?.delay == 0)
-        #expect(levels.first == 1 && levels.last == 100 && levels == levels.sorted())
-        #expect(steps.last?.delay == 1200)
-        #expect(steps.contains { $0.command == .rgb(0xFF5A14) } && steps.contains { $0.command == .kelvin(4000) })
     }
 
     @Test func wakeUpPlansOnlyChosenDays() {

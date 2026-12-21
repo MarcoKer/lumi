@@ -35,6 +35,20 @@ enum LightPlanner {
     static func brighter(_ value: Int) -> Int { levels.first { $0 > value } ?? 100 }
     static func dimmer(_ value: Int) -> Int { levels.last { $0 < value } ?? 1 }
 
+    /// - Parameter resume: Licht von vor dem Einschlaf-Timer. Ohne das ginge die Lampe am nächsten Tag mit 1 Prozent an.
+    static func plan(
+        _ action: LightAction, target: LightTarget, config: HomeConfig, states: [String: BulbState], resume: [String: BulbState]
+    ) throws -> LightPlan {
+        var plan = try plan(action, target: target, config: config, states: states)
+        for index in plan.steps.indices {
+            let step = plan.steps[index]
+            guard let before = resume[step.bulb.id], states[step.bulb.id]?.isOn != true, !step.commands.contains(.power(false)) else { continue }
+            let kinds = Set(step.commands.map(\.kind))
+            plan.steps[index].commands += LightQueue.restore(before, on: step.bulb, effect: nil).filter { !kinds.contains($0.kind) }
+        }
+        return plan
+    }
+
     static func plan(
         _ action: LightAction, target: LightTarget, config: HomeConfig, states: [String: BulbState]
     ) throws -> LightPlan {
@@ -195,6 +209,10 @@ struct LightController: Sendable {
                     state.updatedAt = .now
                     return true
                 }
+                // Außerhalb von `update`, das den Speicher so lange sperrt.
+                if error == nil, delivered.contains(where: { $0.kind == .brightness }), store.loadStates()[bulb.id]?.isOn == true {
+                    store.forgetResume(bulb.id)
+                }
             }
         )
     }
@@ -259,14 +277,21 @@ struct LightController: Sendable {
     /// - Returns: Satz, den Siri vorliest.
     @discardableResult
     func run(_ action: LightAction, on target: LightTarget) async throws -> String {
+        store.settleTimers()
         let config = store.loadConfig()
         var states = store.loadStates()
         if action != .on, action != .off {
             let bulbs = config.lights(for: target)
             states = (try? await refreshStates(of: bulbs)) ?? states
         }
-        let plan = try LightPlanner.plan(action, target: target, config: config, states: states)
+        let plan = try LightPlanner.plan(action, target: target, config: config, states: states, resume: store.loadResume())
         guard !plan.steps.isEmpty else { throw LightError.unsupported }
+        #if LUMI_APP
+        // Wer selbst schaltet, hat Vorrang vor Einschlafen und Aufwachen.
+        let bulbIDs = Set(plan.steps.map(\.bulb.id))
+        let wasFading = await Fades.interrupt(bulbIDs, store: store)
+        defer { if wasFading { Task { [self] in await Fades.settle(bulbIDs, with: self) } } }
+        #endif
         do {
             try await execute(plan)
         } catch LightError.offline(let names) where names.count < plan.steps.count {

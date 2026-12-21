@@ -1,0 +1,205 @@
+import Foundation
+import Testing
+@testable import Lumi
+
+/// Verlauf einer Birne, aus den Schritten zusammengesetzt.
+private struct Curve {
+    var points: [(time: TimeInterval, level: Int)] = []
+    var kelvins: [Int] = []
+    var last: BulbCommand?
+
+    init(_ steps: [FadeStep]) {
+        for step in steps {
+            if case .brightness(let value) = step.command { points.append((step.delay, value)) }
+            if case .kelvin(let value) = step.command { kelvins.append(value) }
+            last = step.command
+        }
+    }
+
+    /// Größter Sprung, so wie das Auge ihn sieht (0 bis 1).
+    var biggestJump: Double {
+        zip(points, points.dropFirst()).map { abs(pow(Double($1.level) / 100, 1 / 2.2) - pow(Double($0.level) / 100, 1 / 2.2)) }.max() ?? 0
+    }
+}
+
+struct FadeTests {
+    private let ceiling: Bulb = {
+        var bulb = DemoBackend.bulbs[3]
+        bulb.kelvinMin = 2200
+        return bulb
+    }()
+
+    @Test(arguments: [600.0, 1200, 1800, 2400]) func sunriseIsSmooth(duration: Double) throws {
+        let steps = Fade.sunrise(for: [ceiling], duration: duration)
+        let curve = Curve(steps)
+        #expect(steps.first?.command == .brightness(1) && steps.first?.delay == 0, "Kein Aufblitzen mit der alten Helligkeit")
+        let power = try #require(steps.first { $0.command == .power(true) })
+        let firstShade = try #require(steps.first { if case .rgb = $0.command { true } else { false } })
+        #expect(power.delay >= 2 && firstShade.delay >= 4, "iOS schickt dichtere Schritte gleichzeitig, dann könnte sie doch blitzen")
+        #expect(curve.points.map(\.level) == curve.points.map(\.level).sorted() && curve.points.last?.level == 100)
+        #expect(curve.points.last?.time == duration)
+        // Der alte Ablauf sprang um bis zu 0,18.
+        #expect(curve.biggestJump < 0.05, "Sprung \(curve.biggestJump)")
+        #expect(curve.kelvins.first == 2200 && curve.kelvins.last == 4000 && curve.kelvins == curve.kelvins.sorted())
+        #expect(zip(curve.kelvins, curve.kelvins.dropFirst()).allSatisfy { $1 - $0 <= 200 })
+        // Beginnt rot, das Weiß übernimmt noch bei schwachem Licht.
+        guard case .rgb(let first) = firstShade.command else { return }
+        #expect(first == 0xFF2A00)
+        let white = try #require(steps.first { if case .kelvin = $0.command { true } else { false } })
+        #expect(curve.points.last { $0.time <= white.delay }!.level <= 10)
+    }
+
+    @Test(arguments: [900.0, 1800, 3600]) func sunsetIsSmooth(duration: Double) {
+        for level in [100, 60, 25] {
+            let state = BulbState(isOn: true, brightness: level, kelvin: 4000)
+            let steps = Fade.sunset(for: [ceiling], states: [ceiling.id: state], duration: duration)
+            let curve = Curve(steps)
+            #expect(curve.points.map(\.level) == curve.points.map(\.level).sorted(by: >) && curve.points.last?.level == 1)
+            #expect(curve.points.first!.level >= level - 4, "Beginnt beim jetzigen Licht")
+            #expect(curve.biggestJump < 0.05, "Sprung \(curve.biggestJump) von \(level) %")
+            #expect(steps.last == FadeStep(delay: duration, bulb: ceiling, command: .power(false)))
+            #expect(curve.kelvins.last == 2200 && curve.kelvins == curve.kelvins.sorted(by: >))
+        }
+    }
+
+    @Test func shortTimerAndDarkOrOfflineBulbs() {
+        let bulbs = Array(DemoBackend.bulbs.prefix(4))
+        let states = [
+            "demo-1": BulbState(isOn: true, brightness: 80, rgb: 0xFF0000), "demo-2": BulbState(isOn: false, brightness: 80),
+            "demo-3": BulbState(isOn: true, brightness: 80, isOnline: false), "demo-4": BulbState(isOn: true, brightness: 1, kelvin: 2700),
+        ]
+        let steps = Fade.sunset(for: bulbs, states: states, duration: 60)
+        #expect(Set(steps.map(\.bulb.id)) == ["demo-1", "demo-4"])
+        #expect(steps.filter { $0.bulb.id == "demo-4" }.map(\.command) == [.power(false)])
+        // Farbiges Licht behält seine Farbe.
+        #expect(!steps.contains { if case .kelvin = $0.command { true } else { false } })
+    }
+
+    @Test func goveeLimitsAndTaskCountHold() {
+        for count in [1, 4, 7] {
+            let bulbs = Array(DemoBackend.bulbs.prefix(count))
+            let steps = Fade.sunrise(for: bulbs, duration: 1200)
+            #expect(steps.count <= 600)
+            let times = Fade.spread(steps).map(\.delay).sorted()
+            #expect(times.enumerated().allSatisfy { index, time in times[index...].prefix { $0 < time + 1 }.count <= 10 })
+            // Auch wenn iOS alles innerhalb einer Zehntelsekunde bündelt.
+            let raw = steps.map(\.delay).sorted()
+            #expect(raw.enumerated().allSatisfy { index, time in raw[index...].prefix { $0 < time + 0.1 }.count <= 4 })
+        }
+    }
+
+    // MARK: Danach
+
+    private let store = HomeStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+
+    @Test func lampShinesNormallyAfterSleepTimer() async throws {
+        let config = DemoBackend.config(), kitchen = room("Küche", in: config)
+        store.save(config)
+        store.merge(states: ["demo-7": BulbState(isOn: true, brightness: 70, kelvin: 3000, isOnline: true, updatedAt: .now)])
+        try await SleepScheduler.start(after: 0.2, target: kitchen, store: store)
+        try await Task.sleep(for: .milliseconds(300))
+        store.settleTimers()
+        #expect(store.loadStates()["demo-7"]?.isOn == false && store.loadStates()["demo-7"]?.brightness == 1)
+
+        let controller = LightController(store: store, backend: DemoBackend(store: store))
+        _ = try await controller.run(.on, on: kitchen)
+        let state = store.loadStates()["demo-7"]
+        #expect(state?.isOn == true && state?.brightness == 70 && state?.kelvin == 3000)
+        #expect(store.loadResume()["demo-7"] == nil, "Gilt nur für das erste Einschalten")
+        // „Rot“ aus dem Dunkeln übernimmt die alte Helligkeit, aber die neue Farbe.
+        store.saveResume(["demo-7": BulbState(isOn: true, brightness: 55, kelvin: 3000)])
+        let plan = try LightPlanner.plan(.color(.rot), target: kitchen, config: config, states: [:], resume: store.loadResume())
+        #expect(plan.steps.first?.commands == [.power(true), .rgb(0xFF0000), .brightness(55)])
+    }
+
+    @Test func widgetShowsRoomDarkOnceTimerEnds() async throws {
+        let config = DemoBackend.config()
+        store.save(config)
+        store.merge(states: ["demo-7": BulbState(isOn: true, brightness: 70, isOnline: true, updatedAt: .now)])
+        let timer = try await SleepScheduler.start(after: 600, target: room("Küche", in: config), store: store)
+        #expect(store.states(at: .now)["demo-7"]?.isOn == true)
+        #expect(store.states(at: timer.end.addingTimeInterval(1))["demo-7"]?.isOn == false)
+        await SleepScheduler.cancel(room("Küche", in: config), store: store)
+    }
+}
+
+/// Mit echten Hintergrund-Aufträgen von iOS, die weit in der Zukunft liegen.
+@Suite(.serialized)
+struct InterruptTests {
+    let store = HomeStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+
+    private func setUp() -> HomeConfig {
+        var config = DemoBackend.config()
+        config.isDemo = false
+        store.save(config)
+        store.merge(states: Dictionary(uniqueKeysWithValues: ["demo-5", "demo-6"].map {
+            ($0, BulbState(isOn: true, brightness: 60, kelvin: 3000, isOnline: true, updatedAt: .now))
+        }))
+        return config
+    }
+
+    private func planned(_ bulbID: String) async -> Int { await SleepScheduler.openTasks().filter { $0.fadeBulbID == bulbID }.count }
+
+    @Test func switchingOffYourselfStopsTheFadeForThatLamp() async throws {
+        let config = setUp(), bedroom = room("Schlafzimmer", in: config)
+        try await SleepScheduler.start(after: 7200, target: bedroom, store: store, apiKey: "test")
+        #expect(await planned("demo-5") > 20)
+        #expect(await planned("demo-6") > 20)
+
+        #expect(await SleepScheduler.interrupt(["demo-5"]))
+        store.update("demo-5") { $0.isOn = false; $0.updatedAt = .now; return true }
+        await SleepScheduler.refit(["demo-5"], store: store, apiKey: "test")
+        #expect(await planned("demo-5") == 0, "Sonst holte der nächste Schritt die Lampe zurück")
+        #expect(await planned("demo-6") > 20)
+        #expect(store.loadTimers().count == 1)
+
+        _ = await SleepScheduler.interrupt(["demo-6"])
+        store.update("demo-6") { $0.isOn = false; $0.updatedAt = .now; return true }
+        await SleepScheduler.refit(["demo-6"], store: store, apiKey: "test")
+        #expect(await planned("demo-6") == 0)
+        #expect(store.loadTimers().isEmpty, "Alles aus beendet den Timer")
+    }
+
+    @Test func brighterDuringTimerContinuesFromThere() async throws {
+        let config = setUp(), bedroom = room("Schlafzimmer", in: config)
+        let timer = try await SleepScheduler.start(after: 7200, target: bedroom, store: store, apiKey: "test")
+        // Mitten im Verlauf sind die Lampen schon dunkler, eine wird wieder heller gemacht.
+        _ = await SleepScheduler.interrupt(["demo-5"])
+        store.update("demo-5") { $0.brightness = 80; $0.updatedAt = .now; return true }
+        store.forgetResume("demo-5")
+        store.update("demo-6") { $0.brightness = 12; $0.updatedAt = .now; return true }
+        await SleepScheduler.refit(["demo-5"], store: store, apiKey: "test")
+        #expect(store.loadTimers() == [timer], "Das Ende bleibt gleich")
+        #expect(await planned("demo-5") > planned("demo-6"))
+        #expect(store.loadResume()["demo-5"]?.brightness == 80, "Selbst eingestellt")
+        #expect(store.loadResume()["demo-6"]?.brightness == 60, "Der Stand von vor dem Timer")
+        await SleepScheduler.cancel(bedroom, store: store)
+        #expect(await planned("demo-5") + planned("demo-6") == 0)
+    }
+
+    @Test func switchingDuringSunriseEndsOnlyThatLamp() async throws {
+        var config = setUp()
+        config.heartTargetID = room("Schlafzimmer", in: config).id
+        store.save(config)
+        let hour = Calendar.current.component(.hour, from: .now.addingTimeInterval(6 * 3600))
+        let alarm = WakeUpAlarm(isOn: true, hour: hour, weekdays: Set(1...7))
+        store.save(alarm)
+        await WakeUpScheduler.reschedule(store: store, apiKey: "test")
+        let start = try #require(WakeUpScheduler.upcomingStarts(for: alarm).first), during = start.addingTimeInterval(300)
+        func count(_ id: String) async -> Int { await WakeUpScheduler.openTasks().filter { $0.fadeBulbID == id }.count }
+        let before = await count("demo-5")
+
+        #expect(WakeUpScheduler.bulbIDs(risingAt: during, store: store) == ["demo-5", "demo-6"])
+        #expect(WakeUpScheduler.bulbIDs(risingAt: start.addingTimeInterval(-60), store: store).isEmpty)
+        #expect(await !WakeUpScheduler.interrupt(["demo-5"], now: start.addingTimeInterval(-60)), "Vorher bleibt der Wecker bestehen")
+        #expect(await WakeUpScheduler.interrupt(["demo-5"], now: during))
+        let steps = Fade.sunrise(for: config.lights(for: config.heartTarget), duration: 1200)
+        #expect(await count("demo-5") == before - steps.filter { $0.bulb.id == "demo-5" }.count, "Nur der laufende Tag endet")
+        #expect(await count("demo-6") == before)
+        // Die App zu öffnen plant den beendeten Teil nicht neu.
+        await WakeUpScheduler.reschedule(store: store, apiKey: "test", now: during)
+        #expect(await count("demo-5") < count("demo-6"))
+        store.save(WakeUpAlarm())
+        await WakeUpScheduler.reschedule(store: store, apiKey: "test")
+    }
+}

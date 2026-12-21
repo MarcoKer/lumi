@@ -1,4 +1,5 @@
 import AppIntents
+import SwiftUI
 import WidgetKit
 
 /// Ein Raum oder „Alle Lampen“, auswählbar im Widget.
@@ -69,6 +70,43 @@ struct SetRoomPowerIntent: AppIntent {
     }
 }
 
+/// Wie `SetRoomPowerIntent`, läuft aber in der App. Nur sie kann den laufenden Verlauf anhalten,
+/// deshalb nimmt das Widget diese Fassung, während Einschlafen oder Aufwachen läuft.
+struct InterruptingRoomPowerIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Raum schalten"
+    static let isDiscoverable = false
+
+    @Parameter(title: "Raum") var targetID: String
+    @Parameter(title: "An") var turnOn: Bool
+
+    init() {}
+    init(targetID: String, turnOn: Bool) {
+        self.targetID = targetID
+        self.turnOn = turnOn
+    }
+
+    func perform() async throws -> some IntentResult { try await SetRoomPowerIntent(targetID: targetID, turnOn: turnOn).perform() }
+}
+
+struct InterruptingRoomActionIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Raum einstellen"
+    static let isDiscoverable = false
+
+    @Parameter(title: "Raum") var targetID: String
+    @Parameter(title: "Aktion") var actionID: String
+
+    init() {}
+    init(targetID: String, action: LightAction) {
+        self.targetID = targetID
+        self.actionID = action.id
+    }
+
+    func perform() async throws -> some IntentResult {
+        guard let action = LightAction(id: actionID) else { throw LightError.nothingFound }
+        return try await RoomActionIntent(targetID: targetID, action: action).perform()
+    }
+}
+
 /// Taste im Kontrollzentrum, auf dem Sperrbildschirm oder der Aktionstaste.
 struct ToggleRoomIntent: AppIntent {
     static let title: LocalizedStringResource = "Raum umschalten"
@@ -110,5 +148,24 @@ struct RoomActionIntent: AppIntent {
         defer { WidgetCenter.shared.reloadAllTimelines() }
         try await LightController.current().run(action, on: target)
         return .result()
+    }
+}
+
+/// Knopf im Widget, der während eines Verlaufs die passende Fassung des Befehls nimmt.
+struct RoomIntentButton<Label: View>: View {
+    let targetID: String
+    var turnOn = false
+    /// Ohne Aktion schaltet der Knopf nur an oder aus.
+    var action: LightAction?
+    let isFading: Bool
+    @ViewBuilder let label: Label
+
+    var body: some View {
+        switch (action, isFading) {
+        case (let action?, false): Button(intent: RoomActionIntent(targetID: targetID, action: action)) { label }
+        case (let action?, true): Button(intent: InterruptingRoomActionIntent(targetID: targetID, action: action)) { label }
+        case (nil, false): Button(intent: SetRoomPowerIntent(targetID: targetID, turnOn: turnOn)) { label }
+        case (nil, true): Button(intent: InterruptingRoomPowerIntent(targetID: targetID, turnOn: turnOn)) { label }
+        }
     }
 }

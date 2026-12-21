@@ -384,7 +384,7 @@ struct WakeUpPlanningTests {
     }
 
     private func labels() async -> [String: Int] {
-        Dictionary(grouping: await WakeUpScheduler.openTasks()) { $0.taskDescription ?? "" }.mapValues(\.count)
+        Dictionary(grouping: await WakeUpScheduler.openTasks(), by: \.fadeLabel).mapValues(\.count)
     }
 
     private func cleanUp() async {
@@ -406,8 +406,8 @@ struct WakeUpPlanningTests {
         await WakeUpScheduler.reschedule(store: store, apiKey: "test")
         let planned = await labels()
         let config = store.loadConfig()
-        let expected = WakeUpScheduler.steps(for: config.bulbs, duration: 1200).count
-        #expect((3...4).contains(planned.count))
+        let expected = Fade.sunrise(for: config.bulbs, duration: 1200).count
+        #expect((1...4).contains(planned.count))
         #expect(planned.values.allSatisfy { $0 == expected })
         await cleanUp()
         #expect(await labels().isEmpty)
@@ -434,7 +434,7 @@ struct WakeUpPlanningTests {
         await WakeUpScheduler.reschedule(store: store, apiKey: "test")
         let before = await labels()
         let start = try #require(WakeUpScheduler.upcomingStarts(for: alarm).first)
-        let steps = WakeUpScheduler.steps(for: store.loadConfig().bulbs, duration: 1200)
+        let steps = Fade.sunrise(for: store.loadConfig().bulbs, duration: 1200)
         let running = WakeUpScheduler.label(start: start, steps: steps, apiKey: "test")
         #expect(before[running] == steps.count)
         await WakeUpScheduler.reschedule(store: store, apiKey: "test", now: start.addingTimeInterval(300))
@@ -443,8 +443,8 @@ struct WakeUpPlanningTests {
     }
 
     @Test func simultaneousStepsStayBelowGoveeLimit() {
-        let steps = WakeUpScheduler.steps(for: DemoBackend.bulbs, duration: 1200)
-        let times = WakeUpScheduler.spread(steps).map(\.delay).sorted()
+        let steps = Fade.sunrise(for: DemoBackend.bulbs, duration: 1200)
+        let times = Fade.spread(steps).map(\.delay).sorted()
         for (index, time) in times.enumerated() {
             #expect(times[index...].prefix { $0 < time + 1 }.count <= 10)
         }

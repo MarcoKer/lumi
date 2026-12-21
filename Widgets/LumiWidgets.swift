@@ -105,12 +105,15 @@ struct RoomControl: ControlWidget {
 struct RoomTile: Identifiable {
     let room: RoomEntity
     let summary: LightSummary
+    /// Einschlafen oder Aufwachen läuft gerade.
+    let isFading: Bool
     var id: String { room.id }
 
-    init(room: RoomEntity, config: HomeConfig, states: [String: BulbState]) {
+    init(room: RoomEntity, config: HomeConfig, states: [String: BulbState], fading: Set<String> = []) {
         self.room = room
         let lamps = LightTarget(id: room.id).map(config.lamps(for:)) ?? []
         summary = LightSummary(lamps: lamps, states: states)
+        isFading = lamps.contains { !fading.isDisjoint(with: $0.bulbIDs) }
     }
 }
 
@@ -130,13 +133,23 @@ enum WidgetData {
         return tiles()
     }
 
-    static func tiles() -> [RoomTile] {
-        let config = HomeStore.shared.loadConfig()
-        let states = HomeStore.shared.loadStates()
+    static func tiles(at date: Date = .now) -> [RoomTile] {
+        let store = HomeStore.shared
+        let config = store.loadConfig(), states = store.states(at: date)
         guard !config.lamps.isEmpty else { return [] }
+        let asleep = store.loadTimers().filter { $0.end > date }.compactMap { LightTarget(id: $0.targetID) }.flatMap(config.lights(for:))
+        let fading = Set(asleep.map(\.id)).union(WakeUpScheduler.bulbIDs(risingAt: date))
         return RoomEntity.available(in: config)
-            .map { RoomTile(room: $0, config: config, states: states) }
+            .map { RoomTile(room: $0, config: config, states: states, fading: fading) }
             .filter { $0.summary.lampCount > 0 }
+    }
+
+    /// Jetzt und immer, wenn ein Verlauf beginnt oder endet.
+    static func entryDates(from now: Date = .now) -> [Date] {
+        let store = HomeStore.shared, alarm = store.loadWakeUp()
+        let sunrises = WakeUpScheduler.upcomingStarts(for: alarm, from: now.addingTimeInterval(-Double(alarm.minutes) * 60), days: 2)
+        let changes = store.loadTimers().map(\.end) + sunrises.flatMap { [$0, $0.addingTimeInterval(Double(alarm.minutes) * 60 + 5)] }
+        return [now] + changes.filter { $0 > now }.sorted()
     }
 
     static func previewTiles() -> [RoomTile] {
@@ -152,7 +165,7 @@ enum WidgetData {
 // MARK: - Widget mit allen Räumen
 
 struct RoomsEntry: TimelineEntry {
-    let date = Date.now
+    var date = Date.now
     let tiles: [RoomTile]
 }
 
@@ -166,8 +179,9 @@ struct RoomsProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<RoomsEntry>) -> Void) {
         Task {
-            let entry = RoomsEntry(tiles: await WidgetData.freshTiles())
-            completion(Timeline(entries: [entry], policy: .after(WidgetData.nextRefresh)))
+            _ = await WidgetData.freshTiles()
+            let entries = WidgetData.entryDates().map { RoomsEntry(date: $0, tiles: WidgetData.tiles(at: $0)) }
+            completion(Timeline(entries: entries, policy: .after(WidgetData.nextRefresh)))
         }
     }
 }
@@ -245,7 +259,7 @@ struct RoomTileButton: View {
         let isOn = tile.summary.isOn
         let style = LightStyle(rgb: tile.summary.displayRGB)
         let isGlowing = isOn && renderingMode == .fullColor
-        Button(intent: SetRoomPowerIntent(targetID: tile.room.id, turnOn: !isOn)) {
+        RoomIntentButton(targetID: tile.room.id, turnOn: !isOn, isFading: tile.isFading) {
             Group {
                 if isCompact {
                     VStack(alignment: .leading, spacing: 0) {
@@ -316,7 +330,7 @@ struct RoomSceneButton: View {
     var body: some View {
         if renderingMode == .fullColor {
             let isOn = tile.summary.isOn
-            Button(intent: SetRoomPowerIntent(targetID: tile.room.id, turnOn: !isOn)) {
+            RoomIntentButton(targetID: tile.room.id, turnOn: !isOn, isFading: tile.isFading) {
                 RoomScene(
                     kind: .init(symbol: tile.room.symbol), lit: isOn ? 1 : 0, rgb: tile.summary.displayRGB,
                     scale: layout == .tall ? 0.78 : layout == .wide ? 0.6 : 0.68,
@@ -367,7 +381,7 @@ struct SelectRoomIntent: WidgetConfigurationIntent {
 }
 
 struct SingleRoomEntry: TimelineEntry {
-    let date = Date.now
+    var date = Date.now
     let tile: RoomTile?
 }
 
@@ -382,12 +396,13 @@ struct SingleRoomProvider: AppIntentTimelineProvider {
     }
 
     func timeline(for configuration: SelectRoomIntent, in context: Context) async -> Timeline<SingleRoomEntry> {
-        let entry = entry(for: configuration, in: await WidgetData.freshTiles())
-        return Timeline(entries: [entry], policy: .after(WidgetData.nextRefresh))
+        _ = await WidgetData.freshTiles()
+        let entries = WidgetData.entryDates().map { entry(for: configuration, in: WidgetData.tiles(at: $0), date: $0) }
+        return Timeline(entries: entries, policy: .after(WidgetData.nextRefresh))
     }
 
-    private func entry(for configuration: SelectRoomIntent, in tiles: [RoomTile]) -> SingleRoomEntry {
-        SingleRoomEntry(tile: tiles.first { $0.id == configuration.room?.id } ?? tiles.first)
+    private func entry(for configuration: SelectRoomIntent, in tiles: [RoomTile], date: Date = .now) -> SingleRoomEntry {
+        SingleRoomEntry(date: date, tile: tiles.first { $0.id == configuration.room?.id } ?? tiles.first)
     }
 }
 
@@ -439,7 +454,7 @@ struct SingleRoomView: View {
     }
 
     private func button(_ action: LightAction, symbol: String, tile: RoomTile) -> some View {
-        Button(intent: RoomActionIntent(targetID: tile.id, action: action)) {
+        RoomIntentButton(targetID: tile.id, action: action, isFading: tile.isFading) {
             Image(systemName: symbol)
                 .font(.body.weight(.semibold))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -450,7 +465,7 @@ struct SingleRoomView: View {
     }
 
     private func swatch(_ action: LightAction, tile: RoomTile) -> some View {
-        Button(intent: RoomActionIntent(targetID: tile.id, action: action)) {
+        RoomIntentButton(targetID: tile.id, action: action, isFading: tile.isFading) {
             Capsule()
                 .fill(LightStyle(rgb: action.previewRGB).gradient)
                 .strokeBorder(.primary.opacity(0.08))

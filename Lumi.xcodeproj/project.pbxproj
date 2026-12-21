@@ -13,6 +13,7 @@
 		0C62427287C612DF4BC26703 /* LightController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47854135B19CE48C1FE97E62 /* LightController.swift */; };
 		0FA8084591A229C7F13D5B1C /* GoveeLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CF0E19A3D153292A7D86F55 /* GoveeLog.swift */; };
 		0FEABD3B531AF95F1EDDD6E2 /* LightAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4F137FE9B29D1F63CD91FE2 /* LightAction.swift */; };
+		122673241611173DB5B72790 /* FadeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65844C59EE7E2AF929BB69E1 /* FadeTests.swift */; };
 		151B168BF6E43A6D36FE4FAF /* SceneRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 127D6C95A1F8DBC12E57D256 /* SceneRow.swift */; };
 		186C3FB2BA04945F8A6085CF /* Controls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D842FFA4629877076D05C47 /* Controls.swift */; };
 		1FE941F74B137CF59069C5C7 /* CommandParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC09CD96BB299054004A7291 /* CommandParser.swift */; };
@@ -29,6 +30,7 @@
 		42B616FA83134B22D9E5D35E /* SpeechHelp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04F661455708096AA70C32EF /* SpeechHelp.swift */; };
 		45A2DEB88BA6BEA096A78C4C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 67E052428965E0050860DA03 /* Assets.xcassets */; };
 		473BF011F0FE9D7D5E9704BB /* SetupFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75F37CD5D9EF3D072EE0E297 /* SetupFile.swift */; };
+		483C18113C4450225D8D13A2 /* Fade.swift in Sources */ = {isa = PBXBuildFile; fileRef = A15F3E52BC8BC1FFEB1850C1 /* Fade.swift */; };
 		4ED733C3F6E0DEFB1CFBC6C4 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 613B4CAAFE2D44B5D6A68D9C /* Assets.xcassets */; };
 		4F2CBC45008E5B01904D724D /* QueueTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4234E5E5B26BCC66F185058 /* QueueTests.swift */; };
 		4F5D6C9910B2F51BB43A4487 /* LightStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F28A329CD3898F43CBA7903 /* LightStyle.swift */; };
@@ -50,6 +52,7 @@
 		6F4CFBF41FCFF6A4D5A65700 /* LightStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F28A329CD3898F43CBA7903 /* LightStyle.swift */; };
 		702F19FC4750078791806852 /* LumiTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80B6052FBCF35AA315935D02 /* LumiTests.swift */; };
 		747A3188091E4442927AE8C2 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52A860F568C41806AEF417B9 /* Models.swift */; };
+		75827AE6A2E3AC9EFC2918F7 /* Fade.swift in Sources */ = {isa = PBXBuildFile; fileRef = A15F3E52BC8BC1FFEB1850C1 /* Fade.swift */; };
 		769E53DE2E112F15B23640B2 /* WelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3344D34E2CEAF22885CDB60F /* WelcomeView.swift */; };
 		78EE0DC072128ADC01C96B71 /* Scenes.swift in Sources */ = {isa = PBXBuildFile; fileRef = AED0753B4CBB21D6AB0F263D /* Scenes.swift */; };
 		7D3C04AAE09439854E568076 /* WatchSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41D8C8D86AD4A11C6B70CC1C /* WatchSync.swift */; };
@@ -73,6 +76,7 @@
 		AA4E4D746FB2E48729445DB2 /* SpeechTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A643C9AC8760B5E81268F139 /* SpeechTests.swift */; };
 		AAB059249C36A3081364F809 /* RoomIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA96DB1934DBE0A4129FA878 /* RoomIntents.swift */; };
 		BA53EDF41A7939B384015E98 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F71F593C9E2C9E3BBFBF382 /* HomeView.swift */; };
+		BA7048AB9FFF78A120E3C574 /* Fade.swift in Sources */ = {isa = PBXBuildFile; fileRef = A15F3E52BC8BC1FFEB1850C1 /* Fade.swift */; };
 		BC052E33CAC256ECA11918CD /* CommandParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC09CD96BB299054004A7291 /* CommandParser.swift */; };
 		BCFD92536F854FB045884D85 /* LightBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83ECD9FC4149DAFF8A2BD8DD /* LightBackend.swift */; };
 		BE312915AA1420CE201A2642 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BF3C1103D577982ACA0DE28 /* AppModel.swift */; };
@@ -97,6 +101,7 @@
 		F0D7ECEBD853CFE36D37CB23 /* HomeKitPlugs.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A04418D8C4B627705EDD65 /* HomeKitPlugs.swift */; };
 		F1EA729070A49A584B560A00 /* SceneDecor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41105C272F066DDEE44CB120 /* SceneDecor.swift */; };
 		F306D2A4BEF6EEC47C15AB02 /* BackgroundUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58C28D7351BF8B8DA3D0AC5F /* BackgroundUpload.swift */; };
+		F355E005BF61F78EBF95D8B9 /* Fades.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8964307A278E2ED2D3216817 /* Fades.swift */; };
 		F94D38ACFA11D76396F87A4B /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1401BDC81229230753E27831 /* SettingsView.swift */; };
 		FDA9DB8A562E4E818FBE5311 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52A860F568C41806AEF417B9 /* Models.swift */; };
 		FEFEBEC34B6848FA24402E19 /* GoveeLAN.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C422C0952C473A4BD65E31F /* GoveeLAN.swift */; };
@@ -176,6 +181,7 @@
 		58C28D7351BF8B8DA3D0AC5F /* BackgroundUpload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundUpload.swift; sourceTree = "<group>"; };
 		5D400E56D405F1EE2DDBEAD8 /* LumiWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = LumiWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		613B4CAAFE2D44B5D6A68D9C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		65844C59EE7E2AF929BB69E1 /* FadeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FadeTests.swift; sourceTree = "<group>"; };
 		67E052428965E0050860DA03 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		6C422C0952C473A4BD65E31F /* GoveeLAN.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoveeLAN.swift; sourceTree = "<group>"; };
 		6CD7DD7CC020553829B32907 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -186,10 +192,12 @@
 		7F71F593C9E2C9E3BBFBF382 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		80B6052FBCF35AA315935D02 /* LumiTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LumiTests.swift; sourceTree = "<group>"; };
 		83ECD9FC4149DAFF8A2BD8DD /* LightBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LightBackend.swift; sourceTree = "<group>"; };
+		8964307A278E2ED2D3216817 /* Fades.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Fades.swift; sourceTree = "<group>"; };
 		8BF3C1103D577982ACA0DE28 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		916FC139109DE18D3CEFE37B /* LumiApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LumiApp.swift; sourceTree = "<group>"; };
 		98654733A0C46DE4C7E01DFC /* PlugTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlugTests.swift; sourceTree = "<group>"; };
 		9DA2D44F695AA26932C486B2 /* WishInterpreter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WishInterpreter.swift; sourceTree = "<group>"; };
+		A15F3E52BC8BC1FFEB1850C1 /* Fade.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Fade.swift; sourceTree = "<group>"; };
 		A643C9AC8760B5E81268F139 /* SpeechTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechTests.swift; sourceTree = "<group>"; };
 		AA96DB1934DBE0A4129FA878 /* RoomIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomIntents.swift; sourceTree = "<group>"; };
 		AED0753B4CBB21D6AB0F263D /* Scenes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Scenes.swift; sourceTree = "<group>"; };
@@ -225,6 +233,7 @@
 		10C7C58F94091875F64E5F92 /* Tests */ = {
 			isa = PBXGroup;
 			children = (
+				65844C59EE7E2AF929BB69E1 /* FadeTests.swift */,
 				80B6052FBCF35AA315935D02 /* LumiTests.swift */,
 				98654733A0C46DE4C7E01DFC /* PlugTests.swift */,
 				F4234E5E5B26BCC66F185058 /* QueueTests.swift */,
@@ -238,6 +247,7 @@
 			children = (
 				8BF3C1103D577982ACA0DE28 /* AppModel.swift */,
 				613B4CAAFE2D44B5D6A68D9C /* Assets.xcassets */,
+				8964307A278E2ED2D3216817 /* Fades.swift */,
 				E1A04418D8C4B627705EDD65 /* HomeKitPlugs.swift */,
 				6CD7DD7CC020553829B32907 /* Info.plist */,
 				29D5B8205D5F5608C2F460AB /* Lumi.entitlements */,
@@ -257,6 +267,7 @@
 				58C28D7351BF8B8DA3D0AC5F /* BackgroundUpload.swift */,
 				4184D1C0118A25CDE9A1965D /* ColorMath.swift */,
 				BC09CD96BB299054004A7291 /* CommandParser.swift */,
+				A15F3E52BC8BC1FFEB1850C1 /* Fade.swift */,
 				7E1DB1013619048DE41B2356 /* GoveeClient.swift */,
 				6C422C0952C473A4BD65E31F /* GoveeLAN.swift */,
 				3CF0E19A3D153292A7D86F55 /* GoveeLog.swift */,
@@ -487,6 +498,8 @@
 				5721F7286246B22A862DF43F /* ColorMath.swift in Sources */,
 				5C6D062440174ECD2C6791DC /* CommandParser.swift in Sources */,
 				186C3FB2BA04945F8A6085CF /* Controls.swift in Sources */,
+				483C18113C4450225D8D13A2 /* Fade.swift in Sources */,
+				F355E005BF61F78EBF95D8B9 /* Fades.swift in Sources */,
 				8595EED47A14A547ACC51F86 /* GoveeClient.swift in Sources */,
 				A8FA1237547A38E782A858A3 /* GoveeLAN.swift in Sources */,
 				6BBB72030BBA9002D8058CD0 /* GoveeLog.swift in Sources */,
@@ -530,6 +543,7 @@
 				F306D2A4BEF6EEC47C15AB02 /* BackgroundUpload.swift in Sources */,
 				2FF2B2FE9C01F8A28A0B3719 /* ColorMath.swift in Sources */,
 				BC052E33CAC256ECA11918CD /* CommandParser.swift in Sources */,
+				BA7048AB9FFF78A120E3C574 /* Fade.swift in Sources */,
 				E7C1F35CCB570048F2A7403F /* GoveeClient.swift in Sources */,
 				EA9907A0A61C5B99172F7ADC /* GoveeLAN.swift in Sources */,
 				68A711303149867E4EA50EFD /* GoveeLog.swift in Sources */,
@@ -560,6 +574,7 @@
 				38E74E10F9864223965EAB48 /* BackgroundUpload.swift in Sources */,
 				C83CB5C26AE59E625292E42A /* ColorMath.swift in Sources */,
 				1FE941F74B137CF59069C5C7 /* CommandParser.swift in Sources */,
+				75827AE6A2E3AC9EFC2918F7 /* Fade.swift in Sources */,
 				D046694EE6DFB20943B03588 /* GoveeClient.swift in Sources */,
 				FEFEBEC34B6848FA24402E19 /* GoveeLAN.swift in Sources */,
 				0FA8084591A229C7F13D5B1C /* GoveeLog.swift in Sources */,
@@ -588,6 +603,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				122673241611173DB5B72790 /* FadeTests.swift in Sources */,
 				702F19FC4750078791806852 /* LumiTests.swift in Sources */,
 				2BB4C2A8317CAAFFB6DB1981 /* PlugTests.swift in Sources */,
 				4F2CBC45008E5B01904D724D /* QueueTests.swift in Sources */,

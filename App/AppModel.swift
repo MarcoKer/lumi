@@ -10,6 +10,7 @@ final class AppModel {
     private(set) var states: [String: BulbState]
     private(set) var timers: [SleepTimer]
     private var timerTask: Task<Void, Never>?
+    private var fadeTask: Task<Void, Never>?
     private(set) var wakeUp: WakeUpAlarm
     /// Zählt hoch bei jedem gesendeten Herz, für die Animation.
     private(set) var heartsSent = 0
@@ -150,6 +151,7 @@ final class AppModel {
         GoveeLAN.shared.setForeground(true)
         config = store.loadConfig()
         controller = nil
+        store.settleTimers()
         adopt(store.loadStates())
         timers = store.loadTimers()
         watchTimers()
@@ -213,17 +215,24 @@ final class AppModel {
     /// - Parameter onlyLights: Der Einschlaf-Timer lässt Steckdosen in Ruhe, weil er das bei geschlossener App auch muss.
     func perform(_ action: LightAction, on target: LightTarget, onlyLights: Bool = false) {
         do {
-            var plan = try LightPlanner.plan(action, target: target, config: config, states: states)
+            var plan = try LightPlanner.plan(action, target: target, config: config, states: states, resume: store.loadResume())
             if onlyLights { plan.steps.removeAll { $0.bulb.isPlug } }
             guard !plan.steps.isEmpty else { return show("Das können diese Birnen nicht.") }
             // Vor dem `Task` einreihen, damit schnelles Tippen in der richtigen Reihenfolge ankommt.
-            let delivery = try currentController().submit(plan)
+            let controller = try currentController()
+            let delivery = controller.submit(plan)
             states.merge(plan.applied(to: states)) { _, new in new }
             openCommands += 1
+            let bulbIDs = Set(plan.steps.map(\.bulb.id))
             finishInBackground { [self] in
+                async let fading = Fades.interrupt(bulbIDs)
                 var failure: (any Error)?
                 do { try await delivery.finish() } catch { failure = error }
                 openCommands -= 1
+                if await fading {
+                    await Fades.settle(bulbIDs, with: controller)
+                    if openCommands == 0 { adopt(store.loadStates()) }
+                }
                 if let failure {
                     if openCommands == 0 { states = store.loadStates() }
                     show(failure)
@@ -356,6 +365,16 @@ final class AppModel {
     /// Solange Lumi offen ist, schaltet die App pünktlich selbst aus und wartet nicht auf iOS.
     private func watchTimers() {
         timerTask?.cancel()
+        fadeTask?.cancel()
+        if !timers.isEmpty {
+            // Der Verlauf läuft an der App vorbei, die Anzeige soll trotzdem mitgehen.
+            fadeTask = Task {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(20))
+                    if !Task.isCancelled { await refreshStates(silently: true) }
+                }
+            }
+        }
         guard let next = timers.min(by: { $0.end < $1.end }) else { return }
         timerTask = Task {
             try? await Task.sleep(for: .seconds(max(0, next.end.timeIntervalSinceNow)))

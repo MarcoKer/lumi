@@ -30,6 +30,51 @@ struct HomeStore: Sendable {
     func loadWakeUp() -> WakeUpAlarm { read(wakeUpURL) ?? WakeUpAlarm() }
     func save(_ alarm: WakeUpAlarm) { write(alarm, to: wakeUpURL) }
 
+    // MARK: Nach dem Einschlafen
+
+    private var resumeURL: URL { directory.appending(path: "resume.json") }
+
+    /// Licht von vor dem Einschlaf-Timer, für das nächste Einschalten.
+    func loadResume() -> [String: BulbState] { read(resumeURL) ?? [:] }
+
+    func saveResume(_ states: [String: BulbState]) {
+        Self.lock.withLock { write(loadResume().merging(states) { _, new in new }, to: resumeURL) }
+    }
+
+    func clearResume() { Self.lock.withLock { write([String: BulbState](), to: resumeURL) } }
+
+    /// Sobald jemand die Birne selbst eingestellt hat, gilt wieder deren eigener Stand.
+    func forgetResume(_ bulbID: String) {
+        Self.lock.withLock {
+            var resume = loadResume()
+            guard resume.removeValue(forKey: bulbID) != nil else { return }
+            write(resume, to: resumeURL)
+        }
+    }
+
+    /// Zustände zu einer Zeit: Abgelaufene Timer haben ihre Birnen ausgeschaltet, auch wenn Lumi dabei nicht lief.
+    func states(at date: Date = .now) -> [String: BulbState] {
+        var states = loadStates()
+        let config = loadConfig()
+        for timer in (read(timersURL) ?? [SleepTimer]()) where timer.end <= date {
+            guard let target = LightTarget(id: timer.targetID) else { continue }
+            for bulb in config.lights(for: target) where (states[bulb.id]?.updatedAt ?? .distantPast) < timer.end && states[bulb.id]?.isOn == true {
+                states[bulb.id]?.isOn = false
+                if bulb.supportsBrightness { states[bulb.id]?.brightness = 1 }
+                states[bulb.id]?.updatedAt = timer.end
+            }
+        }
+        return states
+    }
+
+    /// Schreibt abgelaufene Timer in die Zustände und räumt sie weg.
+    func settleTimers() {
+        let all: [SleepTimer] = read(timersURL) ?? []
+        guard all.contains(where: { $0.end <= .now }) else { return }
+        merge(states: states())
+        save(all.filter { $0.end > .now })
+    }
+
     func loadTimers() -> [SleepTimer] { (read(timersURL) ?? []).filter { $0.end > .now } }
     func save(_ timers: [SleepTimer]) { write(timers, to: timersURL) }
 
@@ -69,6 +114,7 @@ struct HomeStore: Sendable {
         try? FileManager.default.removeItem(at: statesURL)
         try? FileManager.default.removeItem(at: timersURL)
         try? FileManager.default.removeItem(at: wakeUpURL)
+        try? FileManager.default.removeItem(at: resumeURL)
     }
 
     private func read<Value: Decodable>(_ url: URL) -> Value? {

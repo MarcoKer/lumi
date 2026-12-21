@@ -1,14 +1,11 @@
 import Foundation
 
-/// Einschlaf-Timer: dimmt in Stufen und schaltet am Ende aus.
+/// Einschlaf-Timer: wird langsam dunkler und schaltet am Ende aus. Der Verlauf selbst steht in `Fade`.
 ///
 /// Eine App darf auf dem iPhone nicht einfach weiterlaufen. Deshalb bekommt iOS die fertigen Befehle als
 /// Hintergrund-Übertragungen mit Startzeit und schickt sie selbst ab, auch bei gesperrtem iPhone.
 /// Wird Lumi im App-Umschalter weggewischt, verwirft iOS sie allerdings.
 enum SleepScheduler {
-    /// Anteil der Laufzeit und verbleibende Helligkeit, die letzte Stufe ist „aus“.
-    private static let fade: [(progress: Double, brightness: Double)] = [(0.4, 0.6), (0.65, 0.35), (0.85, 0.15)]
-
     private static let session: URLSession = {
         let configuration = URLSessionConfiguration.background(withIdentifier: "lumi.sleep-timer")
         configuration.isDiscretionary = false
@@ -16,67 +13,82 @@ enum SleepScheduler {
         return URLSession(configuration: configuration)
     }()
 
-    struct Step {
-        var delay: TimeInterval
-        var bulb: Bulb
-        var command: BulbCommand
-    }
-
-    static func steps(for bulbs: [Bulb], states: [String: BulbState], duration: TimeInterval) -> [Step] {
-        var steps: [Step] = []
-        for bulb in bulbs {
-            guard let state = states[bulb.id], state.isOn == true else { continue }
-            let level = Double(state.brightness ?? 100)
-            for stage in fade where bulb.supportsBrightness {
-                let brightness = max(1, Int(level * stage.brightness))
-                steps.append(Step(delay: duration * stage.progress, bulb: bulb, command: .brightness(brightness)))
-            }
-            steps.append(Step(delay: duration, bulb: bulb, command: .power(false)))
-        }
-        return steps
-    }
-
     /// Start und Abbruch laufen nacheinander, sonst plant zweimal Tippen doppelt.
     private static let gate = SerialGate()
 
     @discardableResult
-    static func start(after duration: TimeInterval, target: LightTarget, store: HomeStore = .shared) async throws -> SleepTimer {
-        try await gate.run { try await plan(after: duration, target: target, store: store) }
+    static func start(
+        after duration: TimeInterval, target: LightTarget, store: HomeStore = .shared, apiKey: String? = nil
+    ) async throws -> SleepTimer {
+        try await gate.run {
+            store.settleTimers()
+            let config = store.loadConfig(), target = config.resolve(target)
+            let start = Date.now
+            let timer = SleepTimer(targetID: target.id, start: start, end: start.addingTimeInterval(duration))
+            await discard(target, store: store)
+            store.clearResume()
+            guard try await schedule(timer, store: store, apiKey: apiKey) else { throw LightError.alreadyOff }
+            store.save(store.loadTimers() + [timer])
+            await LiveTimer.start(timer, name: config.name(of: target))
+            return timer
+        }
     }
 
     static func cancel(_ target: LightTarget, store: HomeStore = .shared) async {
         try? await gate.run { await discard(target, store: store) }
     }
 
-    private static func plan(after duration: TimeInterval, target: LightTarget, store: HomeStore) async throws -> SleepTimer {
-        let config = store.loadConfig()
-        let target = config.resolve(target)
-        let bulbs = config.lights(for: target)
-        let steps = steps(for: bulbs, states: store.loadStates(), duration: duration)
-        guard !steps.isEmpty else { throw LightError.alreadyOff }
+    /// Hält einen laufenden Verlauf für einzelne Birnen an, weil jemand sie selbst geschaltet hat.
+    /// - Returns: Ob gerade einer lief. Danach gehört `refit` dazu.
+    static func interrupt(_ bulbIDs: Set<String>) async -> Bool {
+        let running = await openTasks().filter { $0.fadeBulbID.map(bulbIDs.contains) == true }
+        running.forEach { $0.cancel() }
+        return !running.isEmpty
+    }
 
-        await discard(target, store: store)
-        let start = Date.now
-        if !config.isDemo {
-            guard let key = KeychainStore.apiKey() else { throw LightError.notSetUp }
-            let client = GoveeClient(apiKey: key)
-            let folder = URL.cachesDirectory.appending(path: "sleep-timer")
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            for step in steps {
-                try BackgroundUpload.enqueue(
-                    step.command, to: step.bulb, client: client, session: session,
-                    folder: folder, at: start.addingTimeInterval(step.delay), label: target.id
-                )
+    /// Rechnet den Rest des Verlaufs vom jetzigen Licht aus neu. Ist alles aus, endet der Timer.
+    static func refit(_ bulbIDs: Set<String>, store: HomeStore = .shared, apiKey: String? = nil) async {
+        try? await gate.run {
+            let config = store.loadConfig()
+            for timer in store.loadTimers() where timer.end.timeIntervalSinceNow > 5 {
+                guard let target = LightTarget(id: timer.targetID),
+                      config.lights(for: target).contains(where: { bulbIDs.contains($0.id) }) else { continue }
+                await cancelTasks(of: target)
+                if try await !schedule(timer, store: store, apiKey: apiKey) { await discard(target, store: store) }
             }
+            await MainActor.run { NotificationCenter.default.post(name: .lumiTimersChanged, object: nil) }
         }
-        let timer = SleepTimer(targetID: target.id, start: start, end: start.addingTimeInterval(duration))
-        store.save(store.loadTimers().filter { $0.targetID != target.id } + [timer])
-        await LiveTimer.start(timer, name: config.name(of: target))
-        return timer
+    }
+
+    /// Übergibt den Verlauf bis zum Ende des Timers an iOS.
+    /// - Returns: `false`, wenn dort nichts an ist.
+    private static func schedule(_ timer: SleepTimer, store: HomeStore, apiKey: String?) async throws -> Bool {
+        guard let target = LightTarget(id: timer.targetID) else { return false }
+        let config = store.loadConfig(), states = store.loadStates(), start = Date.now
+        let bulbs = config.lights(for: target)
+        let steps = Fade.sunset(for: bulbs, states: states, duration: timer.end.timeIntervalSince(start))
+        guard !steps.isEmpty else { return false }
+        // Danach hat die Lampe nur noch 1 Prozent im Kopf. Beim nächsten Einschalten soll sie wieder normal leuchten.
+        // Beim Neuberechnen zählt der erste Stand weiter, außer jemand hat die Birne inzwischen selbst eingestellt.
+        let remembered = store.loadResume()
+        store.saveResume(states.filter { entry in remembered[entry.key] == nil && steps.contains { $0.bulb.id == entry.key } })
+        guard !config.isDemo else { return true }
+        guard let key = apiKey ?? KeychainStore.apiKey() else { throw LightError.notSetUp }
+        try BackgroundUpload.enqueue(
+            steps, client: GoveeClient(apiKey: key), session: session,
+            folder: URL.cachesDirectory.appending(path: "sleep-timer"), from: start, label: target.id
+        )
+        return true
+    }
+
+    static func openTasks() async -> [URLSessionTask] { await BackgroundUpload.open(in: session) }
+
+    private static func cancelTasks(of target: LightTarget) async {
+        for task in await openTasks() where task.fadeLabel == target.id { task.cancel() }
     }
 
     private static func discard(_ target: LightTarget, store: HomeStore) async {
-        for task in await session.allTasks where task.taskDescription == target.id { task.cancel() }
+        await cancelTasks(of: target)
         store.save(store.loadTimers().filter { $0.targetID != target.id })
         await LiveTimer.end(targetID: target.id)
     }

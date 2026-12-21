@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import os
 
 struct WakeUpAlarm: Codable, Hashable, Sendable {
     var isOn = false
@@ -12,7 +13,7 @@ struct WakeUpAlarm: Codable, Hashable, Sendable {
     var minutes = 20
 }
 
-/// Sonnenaufgang: von tiefem Orange über Warmweiß zu hellem Weiß.
+/// Sonnenaufgang nach Plan, der Verlauf selbst steht in `Fade`.
 /// Wie beim Einschlaf-Timer schickt iOS die vorbereiteten Befehle selbst ab.
 enum WakeUpScheduler {
     static let identifier = "lumi.wakeup"
@@ -24,43 +25,6 @@ enum WakeUpScheduler {
         configuration.sessionSendsLaunchEvents = true
         return URLSession(configuration: configuration)
     }()
-
-    struct Step: Equatable {
-        var delay: TimeInterval
-        var bulb: Bulb
-        var command: BulbCommand
-    }
-
-    private static let stages: [Double] = [0, 0.15, 0.3, 0.45, 0.6, 0.8, 1]
-
-    static func steps(for bulbs: [Bulb], duration: TimeInterval) -> [Step] {
-        var steps: [Step] = []
-        for bulb in bulbs {
-            steps.append(Step(delay: 0, bulb: bulb, command: .power(true)))
-            for progress in stages {
-                // Kurz nach dem Einschalten, damit die Birne schon an ist.
-                let delay = max(3, duration * progress)
-                if let tone = tone(at: progress, for: bulb) { steps.append(Step(delay: delay, bulb: bulb, command: tone)) }
-                if bulb.supportsBrightness {
-                    let level = max(1, Int((100 * pow(progress, 1.8)).rounded()))
-                    steps.append(Step(delay: delay, bulb: bulb, command: .brightness(level)))
-                }
-            }
-        }
-        return steps
-    }
-
-    /// Farbe nur an den Wechseln, damit nicht unnötig viele Befehle anfallen.
-    private static func tone(at progress: Double, for bulb: Bulb) -> BulbCommand? {
-        switch progress {
-        case 0:
-            if bulb.supportsColor { return .rgb(0xFF5A14) }
-            return bulb.supportsKelvin ? .kelvin(bulb.clampKelvin(2700)) : nil
-        case 0.3: return bulb.supportsKelvin ? .kelvin(bulb.clampKelvin(2700)) : nil
-        case 0.6: return bulb.supportsKelvin ? .kelvin(bulb.clampKelvin(4000)) : nil
-        default: return nil
-        }
-    }
 
     /// Beginn der nächsten Sonnenaufgänge, nur in der Zukunft.
     static func upcomingStarts(for alarm: WakeUpAlarm, from now: Date = .now, days: Int = 3, calendar: Calendar = .current) -> [Date] {
@@ -90,11 +54,43 @@ enum WakeUpScheduler {
         guard !bulbs.isEmpty else { throw LightError.nothingFound }
         guard let key = KeychainStore.apiKey() else { throw LightError.notSetUp }
         try await gate.run {
-            for task in await openTasks() where task.taskDescription?.hasPrefix(trialPrefix) == true { task.cancel() }
+            for task in await openTasks() where task.fadeLabel.hasPrefix(trialPrefix) { task.cancel() }
             let start = Date.now.addingTimeInterval(10)
-            let label = trialPrefix + UUID().uuidString
-            try schedule(steps(for: bulbs, duration: 120), from: start, label: label, apiKey: key)
+            trialEnd.withLock { $0 = start.addingTimeInterval(130) }
+            try schedule(Fade.sunrise(for: bulbs, duration: 120), from: start,
+                         label: "\(trialPrefix)\(Int(start.timeIntervalSince1970))-\(UUID().uuidString)", apiKey: key)
         }
+    }
+
+    private static let trialEnd = OSAllocatedUnfairLock(initialState: Date.distantPast)
+
+    /// Läuft gerade ein Probelauf?
+    static var isTrialRunning: Bool { trialEnd.withLock { $0 > .now } }
+
+    /// Beendet einen laufenden Sonnenaufgang für einzelne Birnen, weil jemand sie selbst geschaltet hat.
+    /// - Returns: Ob gerade einer lief.
+    static func interrupt(_ bulbIDs: Set<String>, now: Date = .now) async -> Bool {
+        let running = await openTasks().filter { task in
+            guard let id = task.fadeBulbID, bulbIDs.contains(id) else { return false }
+            // Der Beginn steht im Namen: „wake-1797925800-…“
+            let parts = task.fadeLabel.split(separator: "-")
+            guard parts.count > 1, let start = TimeInterval(parts[1]) else { return false }
+            return Date(timeIntervalSince1970: start) <= now
+        }
+        running.forEach { $0.cancel() }
+        return !running.isEmpty
+    }
+
+    /// Birnen, die laut Plan zu einer Zeit gerade heller werden.
+    static func bulbIDs(risingAt date: Date, store: HomeStore = .shared) -> Set<String> {
+        let alarm = store.loadWakeUp()
+        let duration = Double(alarm.minutes) * 60
+        guard let start = upcomingStarts(for: alarm, from: date.addingTimeInterval(-duration), days: 1).first, start <= date else { return [] }
+        return Set(bulbs(for: alarm, in: store.loadConfig()).map(\.id))
+    }
+
+    private static func bulbs(for alarm: WakeUpAlarm, in config: HomeConfig) -> [Bulb] {
+        config.lights(for: alarm.targetID.flatMap(LightTarget.init(id:)) ?? config.heartTarget)
     }
 
     // MARK: Planen
@@ -105,27 +101,25 @@ enum WakeUpScheduler {
 
     private static var folder: URL { URL.cachesDirectory.appending(path: "wakeup") }
 
-    /// Abgebrochene Aufträge stehen bei iOS noch kurz in der Liste, sie zählen nicht mehr.
-    static func openTasks() async -> [URLSessionTask] {
-        await session.allTasks.filter { $0.state == .running || $0.state == .suspended }
-    }
+    static func openTasks() async -> [URLSessionTask] { await BackgroundUpload.open(in: session) }
 
     private static func update(store: HomeStore, apiKey: String?, now: Date) async {
         let alarm = store.loadWakeUp()
         let config = store.loadConfig()
-        let target = alarm.targetID.flatMap(LightTarget.init(id:)) ?? config.heartTarget
         let duration = Double(alarm.minutes) * 60
-        let steps = steps(for: config.lights(for: target), duration: duration)
+        let steps = Fade.sunrise(for: bulbs(for: alarm, in: config), duration: duration)
+        // Ein weicher Verlauf sind einige hundert Aufträge. Bei vielen Birnen weniger Tage im Voraus.
+        let days = min(max(900 / max(steps.count, 1), 1), 3)
 
         // Auch der Sonnenaufgang, der gerade läuft, gehört zum Plan.
         var wanted: [String: Date] = [:]
         if let apiKey, !config.isDemo {
-            for start in upcomingStarts(for: alarm, from: now.addingTimeInterval(-duration), days: 4) {
+            for start in upcomingStarts(for: alarm, from: now.addingTimeInterval(-duration), days: days + 1) {
                 wanted[label(start: start, steps: steps, apiKey: apiKey)] = start
             }
         }
 
-        let planned = Dictionary(grouping: await openTasks()) { $0.taskDescription ?? "" }
+        let planned = Dictionary(grouping: await openTasks(), by: \.fadeLabel)
         var kept: Set<String> = []
         for (label, tasks) in planned {
             let isComplete = wanted[label].map { $0 <= now || tasks.count == steps.count } ?? false
@@ -148,31 +142,16 @@ enum WakeUpScheduler {
     }
 
     /// Eindeutig für Startzeit, Lampen, Ablauf und Zugang. Ändert sich davon etwas, wird neu geplant.
-    static func label(start: Date, steps: [Step], apiKey: String) -> String {
+    static func label(start: Date, steps: [FadeStep], apiKey: String) -> String {
         let content = steps.map { "\($0.delay) \($0.bulb.id) \($0.command)" }.joined(separator: "\n") + apiKey
         let hash = SHA256.hash(data: Data(content.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
         return "wake-\(Int(start.timeIntervalSince1970))-\(hash)"
     }
 
-    private static func schedule(_ steps: [Step], from start: Date, label: String, apiKey: String) throws {
-        let client = GoveeClient(apiKey: apiKey)
-        let folder = folder.appending(path: label)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        for (step, delay) in spread(steps) {
-            try BackgroundUpload.enqueue(
-                step.command, to: step.bulb, client: client, session: session,
-                folder: folder, at: start.addingTimeInterval(delay), label: label
-            )
-        }
-    }
-
-    /// Govee nimmt höchstens 12 Befehle pro Sekunde an. Gleichzeitige Schritte gehen deshalb kurz versetzt raus.
-    static func spread(_ steps: [Step], gap: TimeInterval = 0.15) -> [(step: Step, delay: TimeInterval)] {
-        var used: [TimeInterval: Int] = [:]
-        return steps.map { step in
-            let index = used[step.delay, default: 0]
-            used[step.delay] = index + 1
-            return (step, step.delay + Double(index) * gap)
-        }
+    private static func schedule(_ steps: [FadeStep], from start: Date, label: String, apiKey: String) throws {
+        try BackgroundUpload.enqueue(
+            steps, client: GoveeClient(apiKey: apiKey), session: session,
+            folder: folder.appending(path: label), from: start, label: label
+        )
     }
 }

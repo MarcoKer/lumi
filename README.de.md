@@ -94,11 +94,14 @@ Was Siri an Lumi weitergegeben hat, steht im Govee-Protokoll in den Einstellunge
 
 - **Szenen**: sechs fertige Stimmungen. „Licht sichern“ speichert das aktuelle Licht als eigene Szene, lange drücken löscht sie.
 - **Govee-Effekte**: erscheinen in der Raumansicht, wenn Govee welche für eure Birnen meldet.
-- **Einschlaf-Timer** (Mond oben rechts im Raum): dimmt in Stufen und schaltet dann aus, auch bei gesperrtem iPhone. Feste Zeiten
+- **Einschlaf-Timer** (Mond oben rechts im Raum): wird in kleinen Schritten dunkler und wärmer und geht dann aus, auch bei
+  gesperrtem iPhone. Schaltest du zwischendurch selbst, rechnet der Timer von da weiter. Beim nächsten Einschalten leuchtet die
+  Lampe wieder wie vor dem Timer. Feste Zeiten
   oder „Eigene Dauer …“ ab 1 Minute. Der Countdown steht auf dem Sperrbildschirm und in der Dynamic Island, dort lässt er sich
   auch stoppen. iOS kann die Befehle ein paar Sekunden später senden. Wird Lumi im App-Umschalter weggewischt, fällt der Timer aus.
-- **Aufwachlicht** (Einstellungen): wird vor der Weckzeit langsam hell, von Orange zu Weiß. Gleiche Technik wie beim Timer.
-  Mit „Probelauf“ einmal ausprobieren. Lumi plant drei bis vier Sonnenaufgänge voraus und danach von selbst weiter.
+- **Aufwachlicht** (Einstellungen): wird vor der Weckzeit langsam hell, von tiefem Rot über Orange zu hellem Weiß. Schaltest du
+  die Lampe selbst, endet es. Gleiche Technik wie beim Timer.
+  Mit „Probelauf“ einmal ausprobieren. Lumi plant bis zu drei Sonnenaufgänge voraus und erneuert den Plan, sobald du die App öffnest.
 - **Herz senden** (Herz oben rechts oder „Schick ein Herz mit Lumi“): die gewählte Lampe pulsiert dreimal rosa und
   kehrt dann zu ihrem Licht zurück. Noch ein Herz verlängert das Pulsieren, jeder andere Befehl beendet es sofort.
   Klappt auch von unterwegs.
