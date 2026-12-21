@@ -27,6 +27,10 @@ enum NamedColor: String, CaseIterable, Hashable, Sendable {
 
 enum LightAction: Hashable, Sendable {
     case on, off, brighter, dimmer, warmer, cooler
+    /// „Dimmen“: deutlich dunkler, nicht nur eine Stufe.
+    case dim
+    /// Mehrere Stufen auf einmal, „viel heller“ oder „viel dunkler“.
+    case step(Int)
     case brightness(Int)
     case kelvin(Int)
     case color(NamedColor)
@@ -41,9 +45,9 @@ enum LightAction: Hashable, Sendable {
 
     /// Alles, was man per Siri direkt sagen kann.
     static let spoken: [LightAction] =
-        [.on, .off, .brighter, .dimmer, .warmer, .cooler]
+        [.on, .off, .dim, .brighter, .dimmer, .warmer, .cooler]
         + NamedColor.allCases.map(LightAction.color)
-        + [.warmWhite, .white, .brightness(50), .brightness(100)]
+        + [.brightness(100), .brightness(50), .brightness(10), .warmWhite, .white]
         + PresetScene.allCases.map(LightAction.preset)
 
     var id: String {
@@ -54,6 +58,8 @@ enum LightAction: Hashable, Sendable {
         case .dimmer: "dimmer"
         case .warmer: "warmer"
         case .cooler: "cooler"
+        case .dim: "dim"
+        case .step(let count): "step:\(count)"
         case .brightness(let value): "bri:\(value)"
         case .kelvin(let value): "ct:\(value)"
         case .color(let color): "color:\(color.rawValue)"
@@ -72,10 +78,14 @@ enum LightAction: Hashable, Sendable {
         case "dimmer": self = .dimmer
         case "warmer": self = .warmer
         case "cooler": self = .cooler
+        case "dim": self = .dim
         default:
             let parts = id.split(separator: ":", maxSplits: 1).map(String.init)
             guard parts.count == 2 else { return nil }
             switch parts[0] {
+            case "step":
+                guard let count = Int(parts[1]) else { return nil }
+                self = .step(count)
             case "bri":
                 guard let value = Int(parts[1]) else { return nil }
                 self = .brightness(value)
@@ -108,6 +118,8 @@ enum LightAction: Hashable, Sendable {
         case .dimmer: "dunkler"
         case .warmer: "wärmer"
         case .cooler: "kälter"
+        case .dim: "gedimmt"
+        case .step(let count): count > 0 ? "viel heller" : "viel dunkler"
         case .brightness(let value): "\(value) Prozent"
         case .warmWhite: "warmweiß"
         case .white: "weiß"
@@ -123,9 +135,19 @@ enum LightAction: Hashable, Sendable {
 
     var spokenSynonyms: [String] {
         switch self {
-        case .on: ["ein"]
-        case .cooler: ["kühler"]
+        case .on: ["ein", "anmachen", "einschalten", "anschalten"]
+        case .off: ["ausmachen", "ausschalten", "abschalten"]
+        case .dim: ["dimmen", "runterdimmen", "dunkel"]
+        case .brighter: ["etwas heller", "ein bisschen heller", "heller machen"]
+        case .dimmer: ["etwas dunkler", "ein bisschen dunkler", "dunkler machen"]
+        case .warmer: ["etwas wärmer", "wärmer machen"]
+        case .cooler: ["kühler", "etwas kälter"]
+        case .brightness(100): ["ganz hell", "hell", "volle Helligkeit", "auf 100 Prozent"]
+        case .brightness(50): ["halb hell", "auf 50 Prozent", "auf die Hälfte"]
+        case .brightness(10): ["ganz dunkel", "auf 10 Prozent"]
         case .brightness(let value): ["auf \(value) Prozent"]
+        case .warmWhite: ["warm", "warmes Licht"]
+        case .white: ["normal", "weißes Licht"]
         case .color(.lila): ["violett"]
         case .color(.pink): ["rosa"]
         case .preset(let scene): scene.synonyms

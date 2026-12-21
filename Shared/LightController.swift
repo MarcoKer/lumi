@@ -25,6 +25,13 @@ enum LightPlanner {
     private static let levels = [1, 5, 10, 20, 35, 50, 70, 85, 100]
     private static let kelvinStep = 700
 
+    /// „Dimmen“ soll man sofort sehen, eine einzelne Stufe reicht dafür nicht.
+    static func dimmed(_ value: Int?) -> Int { value.map { max(5, $0 * 35 / 100) } ?? 30 }
+
+    static func stepped(_ value: Int, by count: Int) -> Int {
+        (0..<abs(count)).reduce(value) { result, _ in count > 0 ? brighter(result) : dimmer(result) }
+    }
+
     static func brighter(_ value: Int) -> Int { levels.first { $0 > value } ?? 100 }
     static func dimmer(_ value: Int) -> Int { levels.last { $0 < value } ?? 1 }
 
@@ -117,6 +124,8 @@ enum LightPlanner {
         case .off: return .power(false)
         case .brighter: return brightness(brighter(current.brightness ?? 50))
         case .dimmer: return brightness(dimmer(current.brightness ?? 50))
+        case .dim: return brightness(dimmed(current.brightness))
+        case .step(let count): return brightness(stepped(current.brightness ?? 50, by: count))
         case .warmer: return kelvin((current.kelvin ?? 4000) - kelvinStep)
         case .cooler: return kelvin((current.kelvin ?? 4000) + kelvinStep)
         case .brightness(let value): return brightness(value)
@@ -241,17 +250,37 @@ struct LightController: Sendable {
             states = (try? await refreshStates(of: bulbs)) ?? states
         }
         let plan = try LightPlanner.plan(action, target: target, config: config, states: states)
-        guard !plan.steps.isEmpty else { throw LightError.server("Das können diese Birnen nicht.") }
+        guard !plan.steps.isEmpty else { throw LightError.unsupported }
         try await execute(plan)
 
         let name = config.name(of: target)
         let verb = config.resolve(target) == .all ? "sind" : "ist"
         let level = LightSummary(lamps: config.lamps(for: target), states: store.loadStates()).brightness
         switch action {
-        case .brighter, .dimmer, .brightness: return "\(name) \(verb) jetzt auf \(level ?? 100) Prozent."
+        case .brighter, .dimmer, .dim, .step, .brightness: return "\(name) \(verb) jetzt auf \(level ?? 100) Prozent."
         case .preset, .custom, .effect: return "\(config.title(of: action)) ist an."
+        case .rgb: return "\(name) \(config.resolve(target) == .all ? "leuchten" : "leuchtet") jetzt in der neuen Farbe."
         default: return "\(name) \(verb) jetzt \(action.title)."
         }
+    }
+}
+
+extension LightController {
+    /// Antwort auf „Ist das Licht im Wohnzimmer an?“ oder „Was ist noch an?“
+    func status(of target: LightTarget) async -> String {
+        let config = store.loadConfig()
+        let states = (try? await refreshStates(of: config.lights(for: target))) ?? store.loadStates()
+        func summary(_ target: LightTarget) -> LightSummary { LightSummary(lamps: config.lamps(for: target), states: states) }
+
+        guard config.resolve(target) == .all else {
+            let light = summary(target)
+            guard light.isOn else { return "\(config.name(of: target)) ist aus." }
+            return "\(config.name(of: target)) ist an" + (light.brightness.map { ", auf \($0) Prozent." } ?? ".")
+        }
+        let places = config.rooms.map { LightTarget.room($0.id) } + config.lamps(in: nil).map { .lamp($0.id) }
+        let lit = places.filter { summary($0).isOn }.map(config.name(of:))
+        guard let last = lit.last else { return "Es ist alles aus." }
+        return lit.count == 1 ? "An ist nur noch: \(last)." : "An sind noch: \(lit.dropLast().joined(separator: ", ")) und \(last)."
     }
 }
 

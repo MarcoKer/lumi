@@ -196,6 +196,13 @@ final class AppModel {
         if let controller = try? currentController() { refreshPlugs(with: controller) }
     }
 
+    /// Zeigt an, was außerhalb der Oberfläche geschaltet wurde, etwa per Satz.
+    func syncStates() {
+        adopt(store.loadStates())
+        timers = store.loadTimers()
+        watchTimers()
+    }
+
     /// Übernimmt gespeicherte Zustände. Was seitdem getippt wurde, ist neuer und bleibt stehen.
     private func adopt(_ fresh: [String: BulbState]) {
         states.merge(fresh) { $1.updatedAt >= $0.updatedAt ? $1 : $0 }

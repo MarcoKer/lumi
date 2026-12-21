@@ -39,6 +39,10 @@
 	<array>
 		<dict>
 			<key>INAlternativeAppName</key>
+			<string>Licht</string>
+		</dict>
+		<dict>
+			<key>INAlternativeAppName</key>
 			<string>Lumi Licht</string>
 		</dict>
 	</array>

@@ -28,6 +28,7 @@ protocol LightBackend: Sendable {
 enum LightError: LocalizedError, Equatable {
     case notSetUp, invalidKey, rateLimited, noConnection, nothingFound
     case noLampOn
+    case unsupported
     case alreadyOff
     /// Govee erreicht diese Lampen nicht, meist sind sie nicht im WLAN.
     case offline([String])
@@ -56,6 +57,7 @@ enum LightError: LocalizedError, Equatable {
         case .nothingFound: "Dort ist keine Lampe eingerichtet."
         case .noLampOn: "Gerade ist keine Lampe an. Nenn einen Raum dazu, zum Beispiel „Wohnzimmer“."
         case .alreadyOff: "Dort ist schon alles aus."
+        case .unsupported: "Das können diese Lampen nicht."
         case .offline(let names):
             (names.count > 1 ? "\(Self.list(names)) sind offline." : "\(Self.list(names)) ist offline.")
                 + " Prüfe in der Govee-App, ob das WLAN-Zeichen leuchtet. Bluetooth allein reicht für Lumi nicht."

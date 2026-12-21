@@ -159,10 +159,11 @@ private struct SiriSection: View {
     var body: some View {
         let room = model.config.rooms.first?.name ?? "Wohnzimmer"
         Section {
-            Text("„Hey Siri, Lumi heller“")
-            Text("„Hey Siri, mach Lumi \(room) rot“")
+            Text("„Hey Siri, Licht aus“")
+            Text("„Hey Siri, mach das Licht im \(room) rot“")
+            Text("„Hey Siri, dimm das Licht im \(room)“")
             Text("„Hey Siri, frag Lumi“, dann frei sprechen")
-            Text("„Hey Siri, schick ein Herz mit Lumi“")
+            NavigationLink("Sätze ausprobieren und Tipps") { SpeechHelp() }
             Picker("Ohne Raum gilt", selection: Binding(
                 get: { model.config.siriRoomID },
                 set: { id in model.update { $0.siriRoomID = id } }
@@ -173,7 +174,7 @@ private struct SiriSection: View {
         } header: {
             Text("Siri")
         } footer: {
-            Text("„Lumi“ gehört in den Satz, damit Siri weiß, welche App gemeint ist. Ohne Raum ändern Farbe und Helligkeit nur Lampen, die gerade an sind.")
+            Text("Statt „Licht“ geht auch „Lumi“. Eins davon gehört in den Satz, damit Siri weiß, welche App gemeint ist. Ohne Raum ändern Farbe und Helligkeit nur Lampen, die gerade an sind.")
         }
     }
 }

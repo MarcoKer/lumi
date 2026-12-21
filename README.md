@@ -54,17 +54,29 @@ dafür die Datei einfach noch mal schicken.
 
 | Satz | Wirkung |
 | --- | --- |
-| „Lumi heller“, „Mach Lumi wärmer“, „Lumi rot“ | alle Lampen, die an sind, oder euer Standardraum |
-| „Lumi Wohnzimmer an“, „Mach Lumi Wohnzimmer rot“ | nur dieser Raum |
-| „Mach Wohnzimmer an mit Lumi“ | dasselbe, andere Reihenfolge |
+| „Licht aus“, „Mach das Licht heller“, „Dimm das Licht“ | alle Lampen, die an sind, oder euer Standardraum |
+| „Mach das Licht im Wohnzimmer rot“, „Licht Wohnzimmer aus“ | nur dieser Raum |
+| „Dimm das Licht im Schlafzimmer“ | deutlich dunkler |
+| „Lumi Wohnzimmer an“, „Mach Wohnzimmer an mit Lumi“ | dasselbe mit dem App-Namen |
 | „Mach Lumi Filmabend“, „Lumi Schlafzimmer Nachtlicht“ | Szene, auch eigene per Namen |
 | „Gute Nacht Lumi“ | alles aus |
 | „Schick ein Herz mit Lumi“ | Lampe pulsiert rosa |
 | „Frag Lumi“, dann „Wohnzimmer in 20 Minuten aus“ | Einschlaf-Timer |
-| „Frag Lumi“, dann „mach das Schlafzimmer auf 30 Prozent“ | frei sprechen |
+| „Frag Lumi“, dann „Wohnzimmer rot und Küche aus“ | frei sprechen, auch mehrere Befehle |
+| „Frag Lumi“, dann „alles aus außer Schlafzimmer“ | Ausnahmen |
+| „Frag Lumi“, dann „was ist noch an?“ | Lumi antwortet |
 
-Apple verlangt den App-Namen im Satz. Ganz ohne „Lumi“ geht es mit einem eigenen Kurzbefehl: in der Kurzbefehle-App die
-Aktion „Licht steuern“ mit „Wohnzimmer an“ anlegen und den Kurzbefehl so nennen, wie du es sagen willst.
+Apple verlangt den App-Namen im Satz. „Licht“ gilt für Siri als zweiter Name von Lumi, deshalb klingen die Sätze normal.
+Versteht Lumi einen freien Satz nicht, fragt es Apples Sprachmodell auf dem iPhone (ab iOS 26, mit Apple Intelligence).
+
+Ganz ohne „Licht“ und „Lumi“ („Hey Siri, Wohnzimmer rot“) gibt es zwei Wege:
+
+- **Apple Home:** Lampen mit Matter in der Home-App hinzufügen. Den Code zeigt die Govee-App in den Einstellungen der Lampe
+  unter „Matter“. Danach versteht Siri sie von selbst, und Lumi steuert sie weiter wie bisher.
+- **Eigener Kurzbefehl:** in der Kurzbefehle-App die Aktion „Licht frei ansagen“ mit dem Satz „Wohnzimmer rot“ anlegen und den
+  Kurzbefehl genauso nennen.
+
+Was Siri an Lumi weitergegeben hat, steht im Govee-Protokoll in den Einstellungen.
 
 ## Szenen, Effekte und Timer
 

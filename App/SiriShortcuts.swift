@@ -62,20 +62,23 @@ struct LightCommandEntity: AppEntity {
         return .init(target: target, action: action)
     }
 
-    /// iOS lernt höchstens 1000 Sätze pro App. Bei drei Satzmustern bleibt so genug Luft.
-    static let limit = 300
+    /// iOS lernt höchstens 1000 Sätze pro App. Bei sechs Satzmustern bleibt so genug Luft für die übrigen Befehle.
+    static let limit = 155
 
+    /// Das Wichtigste zuerst, damit bei vielen Räumen nur seltene Befehle wegfallen. Die versteht „Frag Lumi“ trotzdem.
     static func all(in config: HomeConfig) -> [LightCommandEntity] {
+        let basics: [LightAction] = [.on, .off, .dim, .brighter, .dimmer]
+        let others = LightAction.spoken.filter { !basics.contains($0) }
+        let roomNames = Set(config.rooms.map(\.name))
+
         var result = LightAction.spoken.map { LightCommandEntity(target: .automatic, name: nil, action: $0) }
         result += [.on, .off].map { LightCommandEntity(target: .all, name: "alles", action: $0) }
+        for room in config.rooms { result += basics.map { .init(target: .room(room.id), name: room.name, action: $0) } }
         result += config.scenes.map(LightCommandEntity.init)
-        for room in config.rooms {
-            result += LightAction.spoken.map { .init(target: .room(room.id), name: room.name, action: $0) }
-        }
-        let roomNames = Set(config.rooms.map(\.name))
         for lamp in config.lamps where !roomNames.contains(lamp.name) {
             result += [.on, .off].map { .init(target: .lamp(lamp.id), name: lamp.name, action: $0) }
         }
+        for action in others { result += config.rooms.map { .init(target: .room($0.id), name: $0.name, action: action) } }
         return Array(result.prefix(limit))
     }
 }
@@ -111,9 +114,31 @@ struct LightCommandIntent: AppIntent {
 
     static var parameterSummary: some ParameterSummary { Summary("Licht: \(\.$command)") }
 
+    init() {}
+    init(_ action: LightAction) { command = LightCommandEntity(target: .automatic, name: nil, action: action) }
+
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let command = command.command else { throw LightError.nothingFound }
-        return .result(dialog: "\(try await SiriRunner.run(command))")
+        guard let result = command.command else { throw LightError.nothingFound }
+        GoveeLog.note("Siri: „\(command.title)“")
+        return .result(dialog: "\(try await SiriRunner.run(result))")
+    }
+}
+
+/// „Dimm das Licht im Wohnzimmer“, hier steht der Befehl vor dem Raum.
+struct DimRoomIntent: AppIntent {
+    static let title: LocalizedStringResource = "Raum dimmen"
+    static let description = IntentDescription("Macht das Licht in einem Raum deutlich dunkler.")
+    static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+
+    @Parameter(title: "Raum", requestValueDialog: "In welchem Raum?")
+    var room: RoomEntity
+
+    static var parameterSummary: some ParameterSummary { Summary("\(\.$room) dimmen") }
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard let target = LightTarget(id: room.id) else { throw LightError.nothingFound }
+        GoveeLog.note("Siri: „\(room.name) dimmen“")
+        return .result(dialog: "\(try await SiriRunner.run(.init(target: target, action: .dim)))")
     }
 }
 
@@ -129,11 +154,10 @@ struct FreeCommandIntent: AppIntent {
     static var parameterSummary: some ParameterSummary { Summary("Licht: \(\.$sentence)") }
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let parser = CommandParser(config: HomeStore.shared.loadConfig())
-        guard let command = parser.parse(sentence) else {
-            throw $sentence.needsValueError("Das habe ich nicht verstanden. Sag zum Beispiel „Wohnzimmer wärmer“.")
+        guard let answer = try await SiriRunner.answer(sentence) else {
+            throw $sentence.needsValueError("Das habe ich nicht verstanden. Sag es bitte noch mal anders.")
         }
-        return .result(dialog: "\(try await SiriRunner.run(command))")
+        return .result(dialog: "\(answer)")
     }
 }
 
@@ -166,7 +190,25 @@ struct HeartIntent: AppIntent {
     }
 }
 
-private enum SiriRunner {
+enum SiriRunner {
+    /// Versteht einen frei gesprochenen Satz und führt ihn aus.
+    /// - Returns: Antwort für Siri, `nil` wenn der Satz nichts mit Licht zu tun hat.
+    static func answer(_ sentence: String) async throws -> String? {
+        let config = HomeStore.shared.loadConfig()
+        var meaning = CommandParser(config: config).understand(sentence)
+        if meaning == nil { meaning = await WishInterpreter.interpret(sentence, config: config).map(CommandParser.Meaning.commands) }
+        GoveeLog.note("Siri frei: „\(sentence)“ → \(meaning.map { "\($0)" } ?? "nicht verstanden")")
+        switch meaning {
+        case nil: return nil
+        case .status(let target): return try await LightController.current().status(of: target)
+        case .commands(let commands):
+            var answers: [String] = []
+            for command in commands { answers.append(try await run(command)) }
+            // Bei vielen Räumen nicht alles einzeln vorlesen.
+            return answers.count > 3 ? "Erledigt." : answers.joined(separator: " ")
+        }
+    }
+
     static func run(_ command: CommandParser.Result) async throws -> String {
         defer { WidgetCenter.shared.reloadAllTimelines() }
         do {
@@ -192,20 +234,42 @@ struct LumiShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
             intent: LightCommandIntent(),
+            // „Licht“ gilt als zweiter Name der App (INAlternativeAppNames), deshalb klingen die Sätze ganz normal:
+            // „Mach das Licht im Wohnzimmer rot“, „Licht aus“.
             phrases: [
                 "\(.applicationName) \(\.$command)",
                 "Mach \(.applicationName) \(\.$command)",
+                "Mach das \(.applicationName) \(\.$command)",
+                "Mach das \(.applicationName) im \(\.$command)",
+                "Mach das \(.applicationName) in der \(\.$command)",
                 "Mach \(\.$command) mit \(.applicationName)",
             ],
             shortTitle: "Licht steuern",
             systemImageName: "lightbulb.fill"
         )
         AppShortcut(
+            intent: DimRoomIntent(),
+            phrases: [
+                "Dimm das \(.applicationName) im \(\.$room)",
+                "Dimm das \(.applicationName) in der \(\.$room)",
+                "Dimm \(\.$room) mit \(.applicationName)",
+            ],
+            shortTitle: "Raum dimmen",
+            systemImageName: "light.min"
+        )
+        AppShortcut(
+            intent: LightCommandIntent(.dim),
+            phrases: ["Dimm das \(.applicationName)", "Dimm \(.applicationName)", "\(.applicationName) dimmen"],
+            shortTitle: "Dimmen",
+            systemImageName: "sun.min.fill"
+        )
+        AppShortcut(
             intent: FreeCommandIntent(),
             phrases: [
                 "Frag \(.applicationName)",
                 "Sag \(.applicationName) Bescheid",
-                "Licht ansagen mit \(.applicationName)",
+                "Sprich mit \(.applicationName)",
+                "Hey \(.applicationName)",
             ],
             shortTitle: "Frei ansagen",
             systemImageName: "waveform"

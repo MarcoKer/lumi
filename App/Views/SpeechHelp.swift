@@ -1,0 +1,76 @@
+import AppIntents
+import SwiftUI
+
+/// Sätze ohne Siri ausprobieren, dazu Wege ohne App-Namen.
+struct SpeechHelp: View {
+    @Environment(AppModel.self) private var model
+    @State private var sentence = ""
+    @State private var answer: String?
+    @State private var isWorking = false
+
+    private let examples = [
+        "Wohnzimmer dimmen", "Mach es viel heller", "Wohnzimmer rot und Küche aus", "Alles aus außer Schlafzimmer",
+        "Mir ist zu hell", "Mach es gemütlich", "In einer Viertelstunde aus", "Was ist noch an?",
+    ]
+
+    var body: some View {
+        Form {
+            Section {
+                HStack {
+                    TextField("z. B. Wohnzimmer etwas dunkler", text: $sentence)
+                        .onSubmit { run(sentence) }
+                        .submitLabel(.go)
+                    if isWorking { ProgressView() }
+                }
+                if let answer { Label(answer, systemImage: "bubble.left.fill").foregroundStyle(.secondary) }
+            } header: {
+                Text("Ausprobieren")
+            } footer: {
+                Text("Schaltet eure Lampen wirklich. Genauso versteht dich Lumi nach „Hey Siri, frag Lumi“.")
+            }
+
+            Section("Zum Beispiel") {
+                ForEach(examples, id: \.self) { example in
+                    Button("„\(example)“") {
+                        sentence = example
+                        run(example)
+                    }
+                    .tint(.primary)
+                }
+            }
+
+            Section {
+                Text("1. Öffne in der Govee-App die Einstellungen der Lampe und such dort nach „Matter“. Du bekommst einen Code.")
+                Text("2. Tippe in der Home-App von Apple auf „+“ und „Gerät hinzufügen“ und gib den Code ein.")
+                Text("3. Leg die Lampe in einen Raum. Dann reicht „Hey Siri, Wohnzimmer rot“.")
+            } header: {
+                Text("Ohne „Licht“ und „Lumi“: Apple Home")
+            } footer: {
+                Text("Geht mit Lampen, die Matter können. Lumi steuert sie danach weiter wie bisher.")
+            }
+
+            Section {
+                Text("Leg in der Kurzbefehle-App die Aktion „Licht frei ansagen“ mit dem Satz „Wohnzimmer rot“ an und nenn den Kurzbefehl genauso.")
+                ShortcutsLink().shortcutsLinkStyle(.automaticOutline)
+            } header: {
+                Text("Oder ein eigener Kurzbefehl")
+            }
+        }
+        .navigationTitle("Sprachsteuerung")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func run(_ sentence: String) {
+        guard !sentence.isEmpty, !isWorking else { return }
+        isWorking = true
+        Task {
+            do {
+                answer = try await SiriRunner.answer(sentence) ?? "Das habe ich nicht verstanden."
+            } catch {
+                answer = error.localizedDescription
+            }
+            isWorking = false
+            model.syncStates()
+        }
+    }
+}

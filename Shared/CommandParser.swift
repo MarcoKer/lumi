@@ -1,6 +1,7 @@
 import Foundation
 
-/// Versteht frei gesprochene Sätze wie „mach das Wohnzimmer etwas wärmer“.
+/// Versteht frei gesprochene Sätze wie „mach das Wohnzimmer etwas wärmer“,
+/// „Wohnzimmer rot und Küche aus“ oder „ist im Schlafzimmer noch Licht an?“.
 struct CommandParser: Sendable {
     let config: HomeConfig
 
@@ -11,45 +12,48 @@ struct CommandParser: Sendable {
         var delayMinutes: Int?
     }
 
-    func parse(_ text: String) -> Result? {
-        var sentence = Self.normalize(text)
-        var target = LightTarget.automatic
-
-        if let scene = config.scenes.first(where: { sentence.contains(Self.normalize($0.name)) }) {
-            return Result(target: .all, action: .custom(scene.id))
-        }
-
-        let names: [(String, LightTarget)] =
-            config.rooms.map { (Self.normalize($0.name), .room($0.id)) }
-            + config.lamps.map { (Self.normalize($0.name), .lamp($0.id)) }
-        // Längster Name zuerst, damit „Küche Theke“ vor „Küche“ gewinnt.
-        let match = names
-            .filter { !$0.0.isEmpty && sentence.contains($0.0) }
-            .enumerated()
-            .max { ($0.element.0.count, -$0.offset) < ($1.element.0.count, -$1.offset) }?
-            .element
-        if let match {
-            target = match.1
-            // Name entfernen, sonst würde ein „Rotes Zimmer“ als Farbe gelesen.
-            sentence = sentence.replacingOccurrences(of: match.0, with: " ")
-        }
-
-        let words = sentence.split(separator: " ").map(String.init)
-        if match == nil, words.contains(where: { ["alle", "alles", "überall"].contains($0) }) { target = .all }
-
-        if sentence.contains("gute nacht") { return Result(target: match == nil ? .all : target, action: .off) }
-
-        guard let action = Self.action(in: words) else { return nil }
-        return Result(target: target, action: action, delayMinutes: Self.delay(in: words))
+    enum Meaning: Equatable, Sendable {
+        case commands([Result])
+        /// Eine Frage, ob noch Licht an ist.
+        case status(LightTarget)
     }
 
-    private static func delay(in words: [String]) -> Int? {
-        guard let index = words.firstIndex(where: { $0.hasPrefix("minute") || $0.hasPrefix("stunde") }), index > 0 else { return nil }
-        let isHours = words[index].hasPrefix("stunde")
-        let before = words[index - 1]
-        if before.hasPrefix("halbe") { return 30 }
-        guard let amount = before.hasPrefix("eine") ? 1 : Int(before), amount > 0 else { return nil }
-        return isHours ? amount * 60 : amount
+    /// Der erste Befehl im Satz.
+    func parse(_ text: String) -> Result? {
+        guard case .commands(let commands) = understand(text) else { return nil }
+        return commands.first
+    }
+
+    func understand(_ text: String) -> Meaning? {
+        // Kommas trennen Teilsätze wie „und“.
+        var sentence = " " + Self.normalize(text.replacingOccurrences(of: ",", with: " und ")) + " "
+
+        // Namen durch Platzhalter ersetzen, sonst würde ein „Rotes Zimmer“ als Farbe gelesen.
+        var places: [String: LightTarget] = [:]
+        var scenes: [String: LightAction] = [:]
+        func hide(_ name: String, as token: String) -> Bool {
+            let name = Self.normalize(name)
+            guard !name.isEmpty else { return false }
+            let pattern = "(?<= )\(NSRegularExpression.escapedPattern(for: name))(s|es|n)?(?= )"
+            let replaced = sentence.replacingOccurrences(of: pattern, with: token, options: .regularExpression)
+            defer { sentence = replaced }
+            return replaced != sentence
+        }
+        for (index, scene) in config.scenes.enumerated() where hide(scene.name, as: "§s\(index)") {
+            scenes["§s\(index)"] = .custom(scene.id)
+        }
+        let names = config.rooms.map { ($0.name, LightTarget.room($0.id)) } + config.lamps.map { ($0.name, .lamp($0.id)) }
+        // Längster Name zuerst, damit „Küche Theke“ vor „Küche“ gewinnt. Bei gleichem Namen zählt der Raum.
+        for (index, entry) in names.enumerated().sorted(by: { ($0.element.0.count, -$0.offset) > ($1.element.0.count, -$1.offset) })
+            where hide(entry.0, as: "§\(index)") {
+            places["§\(index)"] = entry.1
+        }
+
+        let reader = Reader(config: config, places: places, scenes: scenes)
+        let words = sentence.split(separator: " ").map(String.init)
+        if let target = reader.question(words) { return .status(target) }
+        let commands = reader.excluding(sentence) ?? reader.commands(sentence)
+        return commands.isEmpty ? nil : .commands(commands)
     }
 
     static func normalize(_ text: String) -> String {
@@ -59,41 +63,278 @@ struct CommandParser: Sendable {
             .filter { !$0.isEmpty }
             .joined(separator: " ")
     }
+}
 
-    private static func action(in words: [String]) -> LightAction? {
-        func has(_ prefixes: String...) -> Bool {
-            words.contains { word in prefixes.contains { word.hasPrefix($0) } }
-        }
-        func hasWord(_ exact: String...) -> Bool { words.contains { exact.contains($0) } }
+// MARK: - Satz auswerten
 
-        if let index = words.firstIndex(of: "prozent"), index > 0, let value = Int(words[index - 1]) {
-            return value <= 0 ? .off : .brightness(min(value, 100))
+private struct Reader {
+    let config: HomeConfig
+    let places: [String: LightTarget]
+    let scenes: [String: LightAction]
+
+    private func targets(in words: [String]) -> [LightTarget] {
+        let named = words.compactMap { places[$0] }
+        if !named.isEmpty { return named }
+        let everywhere: Set = ["alle", "alles", "allen", "überall", "ganze", "ganzen", "gesamte", "gesamten", "komplett"]
+        // „ganz hell“ meint nicht alle Lampen, „die ganze Wohnung“ schon.
+        return words.contains { everywhere.contains($0) } ? [.all] : []
+    }
+
+    /// „Ist im Wohnzimmer noch Licht an?“, „Was ist noch an?“
+    func question(_ words: [String]) -> LightTarget? {
+        guard let first = words.first, !words.contains("zu") else { return nil }
+        let asks = ["ist", "sind", "brennt", "brennen", "leuchtet", "leuchten", "was", "welche", "welches", "wo", "wie", "hab", "habe", "haben"]
+        guard asks.contains(first) else { return nil }
+        let about: Set = first == "wie" ? ["hell", "dunkel"] : ["an", "aus", "brennt", "brennen", "leuchtet", "leuchten", "hell", "dunkel"]
+        guard words.contains(where: about.contains) else { return nil }
+        return targets(in: words).first ?? .all
+    }
+
+    /// „Alles aus außer Schlafzimmer“
+    func excluding(_ sentence: String) -> [CommandParser.Result]? {
+        for word in [" außer ", " ausser ", " bis auf ", " nur nicht ", " aber nicht "] {
+            guard let range = sentence.range(of: word) else { continue }
+            let kept = sentence[range.upperBound...].split(separator: " ").compactMap { places[String($0)] }
+            let before = String(sentence[..<range.lowerBound])
+            guard !kept.isEmpty, let command = commands(before + " ").first else { return nil }
+            let keptLamps = Set(kept.flatMap(config.lamps(for:)).map(\.id))
+            var result: [LightTarget] = []
+            for room in config.rooms {
+                let lamps = config.lamps(for: .room(room.id))
+                let changing = lamps.filter { !keptLamps.contains($0.id) }
+                if changing.count == lamps.count, !lamps.isEmpty { result.append(.room(room.id)) } else { result += changing.map { .lamp($0.id) } }
+            }
+            result += config.lamps(in: nil).filter { $0.joinsRoom != false && !keptLamps.contains($0.id) }.map { .lamp($0.id) }
+            return result.map { .init(target: $0, action: command.action, delayMinutes: command.delayMinutes) }
         }
-        if has("film", "kino") { return .preset(.film) }
-        if has("gemütlich") { return .preset(.cozy) }
-        if has("romant") { return .preset(.romance) }
-        if has("konzentr", "lesen", "leselicht") { return .preset(.focus) }
-        if has("sonnenuntergang") { return .preset(.sunset) }
-        if has("nachtlicht") { return .preset(.night) }
-        if has("warmweiß", "warmweiss") { return .warmWhite }
-        if has("kaltweiß", "kaltweiss", "tageslicht") { return .coldWhite }
-        if has("rot") { return .color(.rot) }
-        if has("orange") { return .color(.orange) }
-        if has("gelb") { return .color(.gelb) }
-        if has("grün", "gruen") { return .color(.gruen) }
-        if has("türkis", "tuerkis", "cyan") { return .color(.tuerkis) }
-        if has("blau") { return .color(.blau) }
-        if has("lila", "violett") { return .color(.lila) }
-        if has("pink", "rosa") { return .color(.pink) }
-        if has("wärmer", "waermer") { return .warmer }
-        if has("kälter", "kaelter", "kühler", "kuehler") { return .cooler }
-        if has("weiß", "weiss") { return .white }
-        if has("heller") { return .brighter }
-        if has("dunkler", "dimm") { return .dimmer }
-        if hasWord("halb", "halbe", "hälfte") && !has("stunde") { return .brightness(50) }
-        if hasWord("voll", "volle", "maximum", "maximal") { return .brightness(100) }
-        if hasWord("aus", "ausschalten", "ausmachen") { return .off }
-        if hasWord("an", "ein", "anschalten", "einschalten", "anmachen") { return .on }
         return nil
+    }
+
+    /// Teilt an „und“ und ergänzt, was in einem Teil fehlt:
+    /// „Wohnzimmer und Küche aus“, „Wohnzimmer rot und auf 30 Prozent“, „rot im Wohnzimmer und in der Küche“.
+    func commands(_ sentence: String) -> [CommandParser.Result] {
+        if ["gute nacht", "schlafen", "ins bett"].contains(where: { sentence.contains(" \($0) ") }) {
+            let named = targets(in: sentence.split(separator: " ").map(String.init))
+            return (named.isEmpty ? [.all] : named).map { .init(target: $0, action: .off) }
+        }
+        var clauses = [sentence]
+        for word in [" und ", " dann ", " danach ", " sowie ", " aber ", " dafür "] {
+            clauses = clauses.flatMap { $0.components(separatedBy: word).map { " \($0) " } }
+        }
+
+        var results: [CommandParser.Result] = []
+        var waiting: [LightTarget] = []
+        var last: (targets: [LightTarget], actions: [LightAction], delay: Int?) = ([], [], nil)
+        var mentionsLight = false
+        func add(_ targets: [LightTarget], _ actions: [LightAction], _ delay: Int?) {
+            for target in targets.isEmpty ? [.automatic] : targets {
+                results += actions.map { .init(target: target, action: $0, delayMinutes: delay) }
+            }
+        }
+        for clause in clauses {
+            let words = clause.split(separator: " ").map(String.init)
+            let named = targets(in: words)
+            let actions = Words(words, scenes: scenes, effects: config.effects.values.flatMap { $0 }.map(\.name)).actions()
+            let delay = Words(words).delay()
+            mentionsLight = mentionsLight || words.contains { $0.hasPrefix("licht") || $0.hasPrefix("lampe") || $0.hasPrefix("beleuchtung") }
+            guard !actions.isEmpty else {
+                waiting += named
+                if delay != nil { last.delay = delay }
+                continue
+            }
+            let targets = waiting + named
+            last = (targets.isEmpty ? last.targets : targets, actions, delay ?? last.delay)
+            add(last.targets, actions, last.delay)
+            waiting = []
+        }
+        if !waiting.isEmpty {
+            if !last.actions.isEmpty { add(waiting, last.actions, last.delay) } else if mentionsLight { add(waiting, [.on], nil) }
+        }
+        if results.isEmpty, ["licht", "mach licht", "licht bitte", "mach mal licht"].contains(sentence.trimmingCharacters(in: .whitespaces)) {
+            add([], [.on], nil)
+        }
+        return results
+    }
+}
+
+// MARK: - Wörter deuten
+
+private struct Words {
+    let words: [String]
+    var scenes: [String: LightAction] = [:]
+    var effects: [String] = []
+
+    init(_ words: [String], scenes: [String: LightAction] = [:], effects: [String] = []) {
+        self.words = words
+        self.scenes = scenes
+        self.effects = effects
+    }
+
+    private func starts(_ prefixes: String...) -> Bool { words.contains { word in prefixes.contains { word.hasPrefix($0) } } }
+    private func has(_ exact: String...) -> Bool { words.contains { exact.contains($0) } }
+    /// Mehrere Wörter hintereinander.
+    private func says(_ phrases: String...) -> Bool {
+        let text = " " + words.joined(separator: " ") + " "
+        return phrases.contains { text.contains(" \($0) ") }
+    }
+
+    /// „Rot auf 30 Prozent“ ergibt zwei Befehle.
+    func actions() -> [LightAction] {
+        if let scene = words.compactMap({ scenes[$0] }).first { return [scene] }
+        if isOff { return [.off] }
+        let actions = [tone(), brightness()].compactMap(\.self)
+        if actions.contains(.off) { return [.off] }
+        return actions.isEmpty && isOn ? [.on] : actions
+    }
+
+    private var isOff: Bool {
+        has("aus", "ausschalten", "ausmachen", "ausknipsen", "ausgehen", "abschalten") || words.last == "ab" || starts("lösch", "deaktivier")
+    }
+
+    private var isOn: Bool {
+        if has("anschalten", "einschalten", "anmachen", "anknipsen", "angehen") || starts("aktivier") { return true }
+        // „ein“ ist sonst ein Artikel, „an der Decke“ eine Ortsangabe.
+        if words.last == "ein" || (words.last == "bitte" && words.dropLast().last == "ein") { return true }
+        return words.indices.contains { index in
+            words[index] == "an" && !(index + 1 < words.count && ["der", "dem", "den", "die", "das"].contains(words[index + 1]))
+        }
+    }
+
+    // MARK: Helligkeit
+
+    private func brightness() -> LightAction? {
+        if let index = words.firstIndex(of: "prozent"), index > 0, let value = Self.number(words[index - 1]) { return level(value) }
+        // „auf 30“, aber nicht „auf 30 Minuten“ oder „auf 3000 Kelvin“
+        for index in words.indices.dropLast() where words[index] == "auf" {
+            let unit = index + 2 < words.count ? words[index + 2] : ""
+            if let value = Self.number(words[index + 1]), value <= 100, !unit.hasPrefix("minut"), !unit.hasPrefix("stund"), unit != "kelvin" {
+                return level(value)
+            }
+        }
+        if !words.contains(where: { $0.contains("stunde") }) {
+            if says("drei viertel") || starts("dreiviertel") { return .brightness(75) }
+            if starts("viertel") { return .brightness(25) }
+            if starts("drittel") { return .brightness(33) }
+            if has("halb", "halbe", "halber", "halben", "hälfte") { return .brightness(50) }
+        }
+        if says("so hell wie möglich", "ganz hell", "sehr hell", "richtig hell", "total hell", "volle pulle", "ganz rauf", "ganz hoch")
+            || has("voll", "volle", "voller", "maximum", "maximal", "maximale") { return .brightness(100) }
+        if says("so dunkel wie möglich", "ganz dunkel", "sehr dunkel", "richtig dunkel", "total dunkel", "ganz schwach", "ganz runter")
+            || has("minimum", "minimal", "minimale") { return .brightness(5) }
+
+        let isStrong = has("viel", "deutlich", "wesentlich", "richtig", "ordentlich", "stark") && !says("nicht viel")
+        let isSlight = has("etwas", "bisschen", "wenig", "leicht", "tick", "minimal")
+        if has("zu") {
+            if has("dunkel", "schwach", "düster", "finster") { return isStrong ? .step(3) : .brighter }
+            if has("hell", "grell", "stark") { return isStrong ? .step(-3) : .dim }
+        }
+        if starts("heller", "aufhell", "erhell", "stärker") || says("mehr licht") || has("rauf", "hoch", "hochdrehen") {
+            return isStrong ? .step(3) : .brighter
+        }
+        if starts("dunkler", "abdunkel", "schwächer") || says("weniger licht", "weniger hell", "nicht so hell") || has("runter", "runterdrehen") && !starts("dimm") {
+            return isStrong ? .step(-3) : .dimmer
+        }
+        if starts("dimm", "gedimm", "runterdimm", "abdimm", "gedämpf", "dämpf", "schummrig", "schumm") { return isSlight ? .dimmer : .dim }
+        if starts("blend", "grell") { return .dim }
+        if says("nichts sehen", "seh nichts", "sehe nichts", "seh nix", "sehe nix", "nix sehen") { return .step(3) }
+        if has("hell") { return .brightness(100) }
+        if has("dunkel") { return .dim }
+        return nil
+    }
+
+    private func level(_ value: Int) -> LightAction { value <= 0 ? .off : .brightness(min(value, 100)) }
+
+    // MARK: Farbe, Weißton, Stimmung
+
+    private func tone() -> LightAction? {
+        if starts("film", "kino", "fernseh") || has("netflix", "serie") { return .preset(.film) }
+        if starts("gemütlich", "kuschel") { return .preset(.cozy) }
+        if starts("romant", "candlelight") { return .preset(.romance) }
+        if starts("konzentr", "lesen", "leselicht", "arbeit", "lernen") { return .preset(.focus) }
+        if starts("sonnenuntergang", "abendrot") { return .preset(.sunset) }
+        if starts("nachtlicht") { return .preset(.night) }
+        if let effect = effect() { return effect }
+        if starts("kerze") { return .preset(.cozy) }
+
+        if let index = words.firstIndex(of: "kelvin"), index > 0, let value = Int(words[index - 1]) { return .kelvin(value) }
+        let isStrong = has("viel", "deutlich", "wesentlich", "richtig", "ganz", "sehr")
+        if starts("wärmer", "waermer") || has("zu") && has("kalt", "kühl", "blau") { return isStrong ? .warmWhite : .warmer }
+        if starts("kälter", "kaelter", "kühler", "kuehler") || has("zu") && has("warm", "gelb") { return isStrong ? .coldWhite : .cooler }
+        if starts("warmweiß", "warmweiss", "warmes", "warm") { return .warmWhite }
+        if starts("kaltweiß", "kaltweiss", "tageslicht", "kaltes", "kalt") { return .coldWhite }
+        for word in words { if let color = Self.color(word) { return color } }
+        if starts("weiß", "weiss", "neutral") || has("normal", "normales") { return .white }
+        return nil
+    }
+
+    /// Bewegte Govee-Effekte, soweit die Lampen sie anbieten.
+    private func effect() -> LightAction? {
+        let german = [
+            "regenbogen": "rainbow", "bunt": "rainbow", "party": "party", "kerze": "candle", "polarlicht": "aurora", "nordlicht": "aurora",
+            "sonnenaufgang": "sunrise", "meer": "ocean", "ozean": "ocean", "wald": "forest", "feuerwerk": "firework", "sternenhimmel": "star",
+            "lagerfeuer": "fire", "kamin": "fire", "gewitter": "lightning", "weihnacht": "christmas", "disco": "disco",
+        ]
+        for word in words where word.count > 3 {
+            let wanted = german.first { word.hasPrefix($0.key) }?.value ?? word
+            if let name = effects.first(where: { $0.lowercased().hasPrefix(wanted) || $0.lowercased().contains(" \(wanted)") }) { return .effect(name) }
+        }
+        return nil
+    }
+
+    private static let colors: [(String, LightAction)] = [
+        ("rot", .color(.rot)), ("orange", .color(.orange)), ("gelb", .color(.gelb)), ("grün", .color(.gruen)), ("gruen", .color(.gruen)),
+        ("türkis", .color(.tuerkis)), ("tuerkis", .color(.tuerkis)), ("cyan", .color(.tuerkis)), ("blau", .color(.blau)),
+        ("lila", .color(.lila)), ("violett", .color(.lila)), ("pink", .color(.pink)), ("rosa", .color(.pink)),
+        ("magenta", .rgb(0xFF00C8)), ("gold", .rgb(0xFFA800)), ("bernstein", .rgb(0xFF9A1F)), ("mint", .rgb(0x4DFFB0)),
+        ("lachs", .rgb(0xFF7A5C)), ("koralle", .rgb(0xFF5A48)), ("pfirsich", .rgb(0xFF9A6B)), ("flieder", .rgb(0xB47BFF)),
+        ("lavendel", .rgb(0xA58BFF)), ("bordeaux", .rgb(0x9A0024)), ("beige", .warmWhite), ("creme", .warmWhite),
+    ]
+
+    /// „rotes“, „hellblau“, „dunkelgrün“, aber nicht „Brot“ oder „trotzdem“.
+    private static func color(_ word: String) -> LightAction? {
+        for (stem, action) in colors {
+            guard let range = word.range(of: stem), ["", "e", "s", "es", "er", "em", "en", "n", "farben"].contains(String(word[range.upperBound...])) else { continue }
+            let prefix = String(word[..<range.lowerBound])
+            if prefix.isEmpty || ["knall", "feuer", "leucht"].contains(prefix) { return action }
+            let rgb: Int
+            switch action {
+            case .color(let color): rgb = color.rgb
+            case .rgb(let value): rgb = value
+            default: continue
+            }
+            if ["hell", "zart", "pastell", "baby"].contains(prefix) { return .rgb(ColorMath.mix(rgb, 0xFFFFFF, 0.45)) }
+            if ["dunkel", "tief", "wein"].contains(prefix) { return .rgb(ColorMath.mix(rgb, 0x000000, 0.35)) }
+        }
+        return nil
+    }
+
+    // MARK: Zahlen und Zeiten
+
+    func delay() -> Int? {
+        guard let index = words.firstIndex(where: { $0.hasPrefix("minute") || $0.contains("stunde") }) else { return nil }
+        if words[index].hasPrefix("viertelstunde") { return 15 }
+        if words[index].hasPrefix("dreiviertelstunde") { return 45 }
+        guard index > 0 else { return nil }
+        let isHours = words[index].contains("stunde")
+        let before = words[index - 1]
+        if isHours, before.hasPrefix("halbe") { return 30 }
+        if isHours, ["eineinhalb", "anderthalb"].contains(before) { return 90 }
+        guard let amount = Self.number(before), amount > 0 else { return nil }
+        return isHours ? amount * 60 : amount
+    }
+
+    /// „30“, „dreißig“, „fünfundzwanzig“
+    static func number(_ word: String) -> Int? {
+        if let value = Int(word) { return value }
+        let small = [
+            "null": 0, "eins": 1, "ein": 1, "eine": 1, "einer": 1, "einem": 1, "zwei": 2, "drei": 3, "vier": 4, "fünf": 5, "sechs": 6,
+            "sieben": 7, "acht": 8, "neun": 9, "zehn": 10, "elf": 11, "zwölf": 12, "fünfzehn": 15,
+            "zwanzig": 20, "dreißig": 30, "dreissig": 30, "vierzig": 40, "fünfzig": 50, "sechzig": 60, "siebzig": 70, "achtzig": 80,
+            "neunzig": 90, "hundert": 100, "einhundert": 100,
+        ]
+        if let value = small[word] { return value }
+        guard let range = word.range(of: "und"), let ones = small[String(word[..<range.lowerBound])], ones < 10,
+              let tens = small[String(word[range.upperBound...])], tens >= 20 else { return nil }
+        return tens + ones
     }
 }

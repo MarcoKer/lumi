@@ -1,0 +1,117 @@
+import Foundation
+import Testing
+@testable import Lumi
+
+/// Sätze, wie man sie wirklich sagt.
+struct SpeechTests {
+    private let config: HomeConfig = {
+        var config = DemoBackend.config()
+        config.isDemo = false
+        config.effects = ["DEMO": ["Rainbow", "Candlelight", "Aurora"].map { LightEffect(name: $0, paramID: 1, id: 1) }]
+        return config
+    }()
+
+    /// Kurzschreibweise: „Wohnzimmer:off“, „alles:off“, „-:dim“ ohne Raum, „?Wohnzimmer“ für Fragen.
+    private func understood(_ sentence: String, _ config: HomeConfig) -> String {
+        func name(_ target: LightTarget) -> String {
+            switch target {
+            case .automatic: "-"
+            case .all: "alles"
+            case .room(let id): config.room(id)?.name ?? "?"
+            case .lamp(let id): config.lamp(id)?.name ?? "?"
+            }
+        }
+        switch CommandParser(config: config).understand(sentence) {
+        case nil: return "nichts"
+        case .status(let target): return "?" + name(target)
+        case .commands(let commands):
+            return commands.map { "\(name($0.target)):\($0.action.id)" + ($0.delayMinutes.map { "@\($0)" } ?? "") }.joined(separator: " ")
+        }
+    }
+
+    @Test(arguments: [
+        // Dimmen und Helligkeit
+        ("Wohnzimmer dimmen", "Wohnzimmer:dim"), ("dimm das Licht im Wohnzimmer", "Wohnzimmer:dim"),
+        ("kannst du bitte das Wohnzimmer dimmen", "Wohnzimmer:dim"), ("dimm mal ein bisschen", "-:dimmer"),
+        ("dimme das Schlafzimmer auf 20 Prozent", "Schlafzimmer:bri:20"), ("Schlafzimmer auf dreißig Prozent", "Schlafzimmer:bri:30"),
+        ("stell die Küche auf 40", "Küche:bri:40"), ("fünfundzwanzig Prozent im Wohnzimmer", "Wohnzimmer:bri:25"),
+        ("mach es viel heller", "-:step:3"), ("Wohnzimmer deutlich dunkler", "Wohnzimmer:step:-3"),
+        ("ein bisschen heller bitte", "-:brighter"), ("mach die Küche ganz hell", "Küche:bri:100"),
+        ("Küche auf volle Helligkeit", "Küche:bri:100"), ("Schlafzimmer nur halb so hell", "Schlafzimmer:bri:50"),
+        ("es ist zu hell im Schlafzimmer", "Schlafzimmer:dim"), ("mir ist zu dunkel hier", "-:brighter"),
+        ("das blendet", "-:dim"), ("ich kann nichts sehen", "-:step:3"), ("mach mal weniger Licht", "-:dimmer"),
+        // An und aus
+        ("Licht aus", "-:off"), ("Wohnzimmer Licht an", "Wohnzimmer:on"), ("Licht im Schlafzimmer", "Schlafzimmer:on"),
+        ("schalte bitte das Licht in der Küche ein", "Küche:on"), ("schalt die Küche ab", "Küche:off"),
+        ("mach das rote Licht im Wohnzimmer aus", "Wohnzimmer:off"), ("kannst du überall das Licht ausmachen", "alles:off"),
+        ("mach das Licht im Wohnzimmer wieder an", "Wohnzimmer:on"), ("lösch das Licht in der Küche", "Küche:off"),
+        // Farben und Weißton
+        ("mach Wohnzimmer rot", "Wohnzimmer:color:rot"), ("ich hätte gern blaues Licht im Schlafzimmer", "Schlafzimmer:color:blau"),
+        ("Wohnzimmer hellblau", "Wohnzimmer:rgb:7566335"), ("warmes Licht im Wohnzimmer", "Wohnzimmer:ct:2700"),
+        ("das Licht ist mir zu kalt", "-:warmer"), ("Küche Tageslicht", "Küche:ct:6500"), ("mach es etwas wärmer", "-:warmer"),
+        // Stimmungen und Effekte
+        ("mach es im Wohnzimmer gemütlich", "Wohnzimmer:scene:cozy"), ("wir schauen einen Film", "-:scene:film"),
+        ("Regenbogen im Wohnzimmer", "Wohnzimmer:effect:Rainbow"), ("mach Kerzenlicht", "-:effect:Candlelight"),
+        // Mehrere Befehle in einem Satz
+        ("Wohnzimmer und Küche aus", "Wohnzimmer:off Küche:off"), ("Wohnzimmer rot und Küche aus", "Wohnzimmer:color:rot Küche:off"),
+        ("Wohnzimmer rot und auf 30 Prozent", "Wohnzimmer:color:rot Wohnzimmer:bri:30"),
+        ("mach das Wohnzimmer blau auf 40 Prozent", "Wohnzimmer:color:blau Wohnzimmer:bri:40"),
+        ("rot im Wohnzimmer und in der Küche", "Wohnzimmer:color:rot Küche:color:rot"),
+        ("Wohnzimmer, Küche und Schlafzimmer an", "Wohnzimmer:on Küche:on Schlafzimmer:on"),
+        ("alles aus außer Schlafzimmer", "Wohnzimmer:off Küche:off"),
+        ("mach alles aus bis auf die Stehlampe", "Deckenlampe:off Schlafzimmer:off Küche:off"),
+        // Zeiten
+        ("mach das Wohnzimmer in einer Viertelstunde aus", "Wohnzimmer:off@15"), ("in anderthalb Stunden alles aus", "alles:off@90"),
+        ("in zwanzig Minuten Licht aus", "-:off@20"),
+        // Gute Nacht und Fragen
+        ("wir gehen jetzt schlafen", "alles:off"), ("Gute Nacht Schlafzimmer", "Schlafzimmer:off"),
+        ("ist im Wohnzimmer noch Licht an?", "?Wohnzimmer"), ("was ist noch an?", "?alles"), ("wie hell ist das Schlafzimmer?", "?Schlafzimmer"),
+        // Einzelne Lampen, Genitiv
+        ("Stehlampe dimmen", "Stehlampe:dim"), ("mach den Nachttisch links rot", "Nachttisch links:color:rot"),
+        // Nichts mit Licht
+        ("wie wird das Wetter morgen", "nichts"), ("kauf Brot und Milch", "nichts"), ("trotzdem danke", "nichts"),
+    ])
+    func sentences(sentence: String, expected: String) {
+        #expect(understood(sentence, config) == expected)
+    }
+
+    @Test func plugIsUnderstood() {
+        var config = config
+        config.add(plug: .plug(id: "X", name: "Weihnachtsbaum"), to: nil)
+        #expect(understood("mach den Weihnachtsbaum an", config) == "Weihnachtsbaum:on")
+        #expect(!understood("alles aus außer Schlafzimmer", config).contains("Weihnachtsbaum"))
+    }
+
+    @Test func dimmingIsClearlyVisible() {
+        #expect(LightPlanner.dimmed(100) == 35 && LightPlanner.dimmed(40) == 14 && LightPlanner.dimmed(6) == 5 && LightPlanner.dimmed(nil) == 30)
+        #expect(LightPlanner.stepped(20, by: 3) == 70 && LightPlanner.stepped(100, by: -3) == 50 && LightPlanner.stepped(100, by: 3) == 100)
+    }
+
+    @Test func dimmingDarkRoomTurnsItOnSoftly() throws {
+        let plan = try LightPlanner.plan(.dim, target: room("Küche", in: config), config: config, states: [:])
+        #expect(plan.steps.first?.commands == [.power(true), .brightness(30)])
+    }
+
+    @Test func statusAnswersInWords() async {
+        let store = HomeStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+        store.save(config)
+        let controller = LightController(store: store, backend: DemoBackend(store: store))
+        #expect(await controller.status(of: .all) == "Es ist alles aus.")
+        store.merge(states: ["demo-4": BulbState(isOn: true, brightness: 40, isOnline: true, updatedAt: .now)])
+        #expect(await controller.status(of: .all) == "An ist nur noch: Wohnzimmer.")
+        #expect(await controller.status(of: room("Wohnzimmer", in: config)) == "Wohnzimmer ist an, auf 40 Prozent.")
+        #expect(await controller.status(of: room("Küche", in: config)) == "Küche ist aus.")
+    }
+
+    /// iOS lernt höchstens 1000 Sätze: Muster mal Befehle, dazu die Raummuster und feste Sätze.
+    @Test func phraseBudgetHoldsForLargeHomes() {
+        var config = config
+        for index in 0..<8 { config.rooms.append(Room(name: "Zimmer \(index)")) }
+        let commands = LightCommandEntity.all(in: config)
+        #expect(commands.count * 6 + (config.rooms.count + 1) * 3 + 20 <= 1000)
+        for room in config.rooms {
+            for action in ["on", "off", "dim"] { #expect(commands.contains { $0.id == "room:\(room.id.uuidString)|\(action)" }) }
+        }
+        #expect(Set(commands.map(\.id)).count == commands.count)
+    }
+}

@@ -46,6 +46,8 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         LSSupportsOpeningDocumentsInPlace: false
         INAlternativeAppNames:
+          # Damit „Mach das Licht im Wohnzimmer rot“ bei Lumi ankommt.
+          - INAlternativeAppName: Licht
           - INAlternativeAppName: Lumi Licht
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: de.lumi.setup
