@@ -34,7 +34,8 @@ enum PresetScene: String, CaseIterable, Codable, Hashable, Sendable {
     var looks: [Look] {
         switch self {
         case .film: [.init(tone: .rgb(0x5B2BFF), brightness: 25), .init(tone: .kelvin(2700), brightness: 12)]
-        case .cozy: [.init(tone: .kelvin(2700), brightness: 40), .init(tone: .rgb(0xFF8A3C), brightness: 30)]
+        // Sehr warmes, gedimmtes Weiß. Birnen, die nur bis 2700 K reichen, nehmen ihren wärmsten Ton.
+        case .cozy: [.init(tone: .kelvin(2300), brightness: 35), .init(tone: .rgb(0xFF8A3C), brightness: 30)]
         case .romance: [.init(tone: .rgb(0xFF2E6E), brightness: 30), .init(tone: .rgb(0xFF6A3D), brightness: 22)]
         case .focus: [.init(tone: .kelvin(5000), brightness: 100)]
         case .sunset:

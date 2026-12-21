@@ -53,6 +53,16 @@ struct SpeechTests {
         ("mach Wohnzimmer rot", "Wohnzimmer:color:rot"), ("ich hätte gern blaues Licht im Schlafzimmer", "Schlafzimmer:color:blau"),
         ("Wohnzimmer hellblau", "Wohnzimmer:rgb:7566335"), ("warmes Licht im Wohnzimmer", "Wohnzimmer:ct:2700"),
         ("das Licht ist mir zu kalt", "-:warmer"), ("Küche Tageslicht", "Küche:ct:6500"), ("mach es etwas wärmer", "-:warmer"),
+        // In Richtung einer Farbe
+        ("Wohnzimmer bläulicher", "Wohnzimmer:tint:blau:35"), ("mach es etwas rötlicher", "-:tint:rot:22"),
+        ("Wohnzimmer viel grünlicher", "Wohnzimmer:tint:gruen:60"), ("mach das Licht blauer", "-:tint:blau:35"),
+        ("ein bisschen mehr rot im Wohnzimmer", "Wohnzimmer:tint:rot:22"), ("mach es ein bisschen gelber", "-:tint:gelb:22"),
+        ("Schlafzimmer weniger pink", "Schlafzimmer:tint:pink:-35"), ("nicht so blau bitte", "-:tint:blau:-35"),
+        ("das ist mir zu grün", "-:tint:gruen:-35"), ("mach das Licht bläulich", "-:tint:blau:35"), ("violetter", "-:tint:lila:35"),
+        ("Wohnzimmer kräftiger", "Wohnzimmer:sat:35"), ("mach die Farbe etwas blasser", "-:sat:-22"), ("weniger bunt", "-:sat:-35"),
+        ("mach so wie am Strand", "-:rgb:16757852"), ("Herbststimmung im Wohnzimmer", "Wohnzimmer:rgb:16742943"),
+        ("eine Farbe wie Lavendel", "-:rgb:10849279"), ("Farbe wie eine Zitrone", "-:rgb:16771387"), ("mir ist kalt", "-:warmer"), ("mach kaltes Licht", "-:ct:6500"),
+        ("mach blaues Licht", "-:color:blau"), ("Wohnzimmer violett", "Wohnzimmer:color:lila"), ("viel wärmer", "-:ct:2200"),
         // Stimmungen und Effekte
         ("mach es im Wohnzimmer gemütlich", "Wohnzimmer:scene:cozy"), ("wir schauen einen Film", "-:scene:film"),
         ("Regenbogen im Wohnzimmer", "Wohnzimmer:effect:Rainbow"), ("mach Kerzenlicht", "-:effect:Candlelight"),
@@ -89,6 +99,62 @@ struct SpeechTests {
     @Test func dimmingIsClearlyVisible() {
         #expect(LightPlanner.dimmed(100) == 35 && LightPlanner.dimmed(40) == 14 && LightPlanner.dimmed(6) == 5 && LightPlanner.dimmed(nil) == 30)
         #expect(LightPlanner.stepped(20, by: 3) == 70 && LightPlanner.stepped(100, by: -3) == 50 && LightPlanner.stepped(100, by: 3) == 100)
+    }
+
+    /// Rechnet den Wunsch für die Stehlampe aus.
+    private func command(_ action: LightAction, from state: BulbState, bulb: Bulb? = nil) throws -> BulbCommand? {
+        var config = config
+        if let bulb { config.bulbs[3] = bulb }
+        let lamp = config.lamps.first { $0.name == "Stehlampe" }!
+        return try LightPlanner.plan(action, target: .lamp(lamp.id), config: config, states: ["demo-4": state]).steps.first?.commands.first
+    }
+
+    private func rgb(_ command: BulbCommand?) throws -> (red: Int, green: Int, blue: Int) {
+        guard case .rgb(let value) = try #require(command) else { Issue.record("keine Farbe: \(String(describing: command))"); return (0, 0, 0) }
+        return (value >> 16 & 0xFF, value >> 8 & 0xFF, value & 0xFF)
+    }
+
+    @Test func tintMovesTowardColor() throws {
+        let red = BulbState(isOn: true, brightness: 50, rgb: 0xFF0000), white = BulbState(isOn: true, brightness: 50, kelvin: 2700)
+        let purple = try rgb(command(.tint(.blau, 35), from: red))
+        #expect(purple.red == 255 && purple.blue > 100 && purple.green == 0)
+        // Weiß wird hellblau, nicht rosa.
+        let bluish = try rgb(command(.tint(.blau, 35), from: white))
+        #expect(bluish.blue == 255 && bluish.red == bluish.green && bluish.red < 200)
+        let reddish = try rgb(command(.tint(.rot, 35), from: white))
+        #expect(reddish.red == 255 && reddish.green < 160 && reddish.blue < reddish.green)
+        // Mehrmals „bläulicher“ kommt bei Blau an.
+        var state = red
+        for _ in 0..<8 {
+            let next = try command(.tint(.blau, 35), from: state)
+            try #require(next).apply(to: &state)
+        }
+        #expect(try rgb(.rgb(state.rgb!)).red < 60)
+    }
+
+    @Test func tintAwayAndOnWhiteBulbs() throws {
+        let blue = BulbState(isOn: true, brightness: 50, rgb: 0x0000FF), white = BulbState(isOn: true, brightness: 50, kelvin: 4000)
+        #expect(try rgb(command(.tint(.blau, -35), from: blue)).red > 80)
+        #expect(try command(.tint(.blau, -35), from: white) == .kelvin(3300), "Weißes Licht, das zu blau ist, wird wärmer")
+        #expect(try command(.tint(.gelb, -35), from: white) == .kelvin(4700))
+        var plain = DemoBackend.bulbs[3]
+        plain.supportsColor = false
+        #expect(try command(.tint(.blau, 35), from: white, bulb: plain) == .kelvin(4700))
+        #expect(try command(.tint(.rot, 35), from: white, bulb: plain) == .kelvin(3300))
+    }
+
+    @Test func saturationChangesOnlyIntensity() throws {
+        let pastel = BulbState(isOn: true, brightness: 50, rgb: 0x8080FF)
+        #expect(try rgb(command(.saturation(30), from: pastel)).red < 0x60 && rgb(command(.saturation(-30), from: pastel)).red > 0xB0)
+        #expect(try command(.saturation(30), from: BulbState(isOn: true, brightness: 50, kelvin: 2700)) == .brightness(70))
+    }
+
+    @Test func cozyUsesWarmestWhiteOfEachLamp() throws {
+        var ceiling = DemoBackend.bulbs[3]
+        ceiling.kelvinMin = 2200
+        let state = BulbState(isOn: true, brightness: 100, kelvin: 5000)
+        #expect(try command(.preset(.cozy), from: state, bulb: ceiling) == .kelvin(2300))
+        #expect(try command(.preset(.cozy), from: state) == .kelvin(2700))
     }
 
     @Test func dimmingDarkRoomTurnsItOnSoftly() throws {

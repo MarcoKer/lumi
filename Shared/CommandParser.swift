@@ -257,17 +257,77 @@ private struct Words {
         if starts("konzentr", "lesen", "leselicht", "arbeit", "lernen") { return .preset(.focus) }
         if starts("sonnenuntergang", "abendrot") { return .preset(.sunset) }
         if starts("nachtlicht") { return .preset(.night) }
+        // Vor den Effekten, sonst wird „weniger bunt“ zum Regenbogen.
+        let isStrong = has("viel", "deutlich", "wesentlich", "richtig", "ganz", "sehr")
+        if let shift = shift(isStrong: isStrong) { return shift }
         if let effect = effect() { return effect }
         if starts("kerze") { return .preset(.cozy) }
 
         if let index = words.firstIndex(of: "kelvin"), index > 0, let value = Int(words[index - 1]) { return .kelvin(value) }
-        let isStrong = has("viel", "deutlich", "wesentlich", "richtig", "ganz", "sehr")
-        if starts("wärmer", "waermer") || has("zu") && has("kalt", "kühl", "blau") { return isStrong ? .warmWhite : .warmer }
-        if starts("kälter", "kaelter", "kühler", "kuehler") || has("zu") && has("warm", "gelb") { return isStrong ? .coldWhite : .cooler }
+        // „Mir ist kalt“ und „zu kalt“ wünschen sich das Gegenteil.
+        let complains = has("zu", "ist")
+        if starts("wärmer", "waermer") || complains && has("kalt", "kühl") { return isStrong ? .kelvin(2200) : .warmer }
+        if starts("kälter", "kaelter", "kühler", "kuehler") || complains && has("warm") { return isStrong ? .coldWhite : .cooler }
         if starts("warmweiß", "warmweiss", "warmes", "warm") { return .warmWhite }
         if starts("kaltweiß", "kaltweiss", "tageslicht", "kaltes", "kalt") { return .coldWhite }
         for word in words { if let color = Self.color(word) { return color } }
+        if let color = likeness() { return color }
         if starts("weiß", "weiss", "neutral") || has("normal", "normales") { return .white }
+        return nil
+    }
+
+    /// „Wie am Strand“, „Herbststimmung“, „Farbe wie eine Zitrone“
+    private func likeness() -> LightAction? {
+        guard has("wie", "farbe", "farben") || words.contains(where: { $0.hasSuffix("stimmung") }) else { return nil }
+        let models: [(String, LightAction)] = [
+            ("strand", .rgb(0xFFB45C)), ("wüste", .rgb(0xFFB45C)), ("herbst", .rgb(0xFF7A1F)), ("lagerfeuer", .rgb(0xFF5F1A)), ("kamin", .rgb(0xFF5F1A)),
+            ("feuer", .rgb(0xFF4A12)), ("lava", .rgb(0xFF3A08)), ("zitrone", .rgb(0xFFE93B)), ("sonne", .rgb(0xFFC83D)), ("honig", .rgb(0xFFA81F)),
+            ("wald", .rgb(0x2FC24A)), ("dschungel", .rgb(0x1FAF3C)), ("wiese", .rgb(0x6BE04A)), ("gras", .rgb(0x6BE04A)), ("frühling", .rgb(0x9BE86A)),
+            ("wasser", .rgb(0x12B8E0)), ("meer", .rgb(0x12B8E0)), ("ozean", .rgb(0x0A86E0)), ("himmel", .rgb(0x6DBDFF)), ("eis", .rgb(0xB4E4FF)),
+            ("winter", .rgb(0xC4E6FF)), ("schnee", .coldWhite), ("weltraum", .rgb(0x5A2BFF)), ("weltall", .rgb(0x5A2BFF)), ("galaxie", .rgb(0x7A2BFF)),
+            ("kirschblüte", .rgb(0xFF9EC4)), ("flamingo", .rgb(0xFF6F91)), ("erdbeer", .rgb(0xFF2F4A)), ("rose", .rgb(0xFF1F4F)), ("kerze", .rgb(0xFF8A2B)),
+        ]
+        for word in words { if let match = models.first(where: { word.hasPrefix($0.0) }) { return match.1 } }
+        return nil
+    }
+
+    /// „Bläulicher“, „mehr rot“, „nicht so grün“, „zu pink“, „kräftiger“, „blasser“
+    private func shift(isStrong: Bool) -> LightAction? {
+        let amount = isStrong ? 60 : has("etwas", "bisschen", "wenig", "leicht", "tick", "hauch") ? 22 : 35
+        let less = says("nicht so", "nicht ganz so", "weniger") || has("zu")
+        for (index, word) in words.enumerated() {
+            guard let (color, isComparative) = Self.shade(word) else { continue }
+            if less { return .tint(color, -amount) }
+            // „roter“ und „blauer“ sind auch gebeugte Farben („ein roter Abend“): Steigerung nur am Ende oder nach „etwas“ und Ähnlichem.
+            let before = index > 0 ? words[index - 1] : ""
+            let isAlone = index == words.count - 1 || words[(index + 1)...].allSatisfy { ["bitte", "machen", "werden", "sein", "haben"].contains($0) }
+            let isMeasured = ["etwas", "bisschen", "viel", "noch", "deutlich", "leicht", "tick", "wenig"].contains(before)
+            if isComparative == .always || isComparative == .ending && (isAlone || isMeasured) || ["mehr", "richtung", "ins"].contains(before) {
+                return .tint(color, amount)
+            }
+        }
+        if less, starts("bunt", "kräftig", "knallig", "intensiv", "grellbunt") { return .saturation(-amount) }
+        if less, starts("blass", "farblos", "zart") { return .saturation(amount) }
+        if starts("kräftiger", "satter", "intensiver", "knalliger", "farbiger", "bunter") || says("mehr farbe") { return .saturation(amount) }
+        if starts("blasser", "blässer", "zarter", "pastell", "sanfter", "dezenter") || says("weniger farbe") { return .saturation(-amount) }
+        return nil
+    }
+
+    private enum Degree { case never, ending, always }
+
+    private static func shade(_ word: String) -> (NamedColor, Degree)? {
+        let stems: [(String, String, NamedColor)] = [
+            ("rot", "rötlich", .rot), ("orange", "orangig", .orange), ("gelb", "gelblich", .gelb), ("grün", "grünlich", .gruen),
+            ("türkis", "türkisfarben", .tuerkis), ("blau", "bläulich", .blau), ("lila", "violett", .lila), ("pink", "rosig", .pink), ("rosa", "rosafarben", .pink),
+        ]
+        for (plain, soft, color) in stems {
+            // „bläulich“ und „bläulicher“ meinen immer einen Hauch, „violett“ ist auch eine eigene Farbe.
+            if word.hasPrefix(soft) { return (color, soft == "violett" && word != "violetter" ? .never : .always) }
+            guard word.hasPrefix(plain) else { continue }
+            let ending = word.dropFirst(plain.count)
+            if ["er", "r", "ner", "ener", "iger"].contains(ending) { return (color, .ending) }
+            if ["", "e", "s", "es", "en"].contains(ending) { return (color, .never) }
+        }
         return nil
     }
 

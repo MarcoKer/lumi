@@ -66,7 +66,7 @@ struct LightCommandEntity: AppEntity {
     }
 
     /// iOS lernt höchstens 1000 Sätze pro App. Bei sieben Satzmustern bleibt so genug Luft für die übrigen Befehle.
-    static let limit = 130
+    static let limit = 134
 
     /// Das Wichtigste zuerst, damit bei vielen Räumen nur seltene Befehle wegfallen. Die versteht „Frag Lumi“ trotzdem.
     static func all(in config: HomeConfig) -> [LightCommandEntity] {

@@ -59,6 +59,8 @@ dafür die Datei einfach noch mal schicken.
 | „Licht aus“, „Mach das Licht heller“, „Dimm das Licht“ | alle Lampen, die an sind, oder euer Standardraum |
 | „Mach das Licht im Wohnzimmer rot“, „Licht Wohnzimmer aus“ | nur dieser Raum |
 | „Dimm das Licht im Schlafzimmer“ | deutlich dunkler |
+| „Mach das Licht im Wohnzimmer bläulicher“, „… kräftiger“ | verschiebt die Farbe, auch „weniger rot“ oder „blasser“ |
+| „Mach das Licht im Wohnzimmer gemütlich“ | sehr warmes, gedimmtes Licht |
 | „Lumi Wohnzimmer an“, „Mach Wohnzimmer an mit Lumi“ | dasselbe mit dem App-Namen |
 | „Mach Lumi Filmabend“, „Lumi Schlafzimmer Nachtlicht“ | Szene, auch eigene per Namen |
 | „Gute Nacht Lumi“ | alles aus |
@@ -67,6 +69,7 @@ dafür die Datei einfach noch mal schicken.
 | „Frag Lumi“, dann „Wohnzimmer rot und Küche aus“ | frei sprechen, auch mehrere Befehle |
 | „Frag Lumi“, dann „alles aus außer Schlafzimmer“ | Ausnahmen |
 | „Frag Lumi“, dann „was ist noch an?“ | Lumi antwortet |
+| „Frag Lumi“, dann „Herbststimmung“ oder „wie am Strand“ | passende Farbe |
 
 Apple verlangt den App-Namen im Satz. „Licht“ gilt für Siri als zweiter Name von Lumi, deshalb klingen die Sätze normal.
 Es muss aber ein eigenes Wort sein: „Licht im Wohnzimmer aus“ geht, „Wohnzimmerlicht aus“ erkennt Siri nicht als Lumi.

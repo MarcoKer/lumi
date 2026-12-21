@@ -21,7 +21,7 @@ when the light goes on.
   for example when you are not at home.
 - **Rooms and multi-bulb lamps.** Group several bulbs into one lamp, and lamps into rooms.
 - **Natural language.** "Living room red and kitchen off", "everything off except the bedroom", "it's too bright in here",
-  "what's still on?" A rule-based parser handles everyday sentences. Anything it does not know goes to Apple's on-device
+  "a bit more blue", "what's still on?" A rule-based parser handles everyday sentences. Anything it does not know goes to Apple's on-device
   language model, if the iPhone has one.
 - **Siri, widgets and Control Center.** Switch rooms from the Home Screen, the Lock Screen or by voice.
 - **Wake-up light and sleep timer.** Commands are handed to iOS in advance and run while the phone is locked, with a countdown on

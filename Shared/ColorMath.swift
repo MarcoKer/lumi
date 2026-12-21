@@ -25,6 +25,16 @@ enum ColorMath {
         return pack(blend(a.red, b.red), blend(a.green, b.green), blend(a.blue, b.blue))
     }
 
+    /// Schiebt eine Farbe in Richtung einer anderen, mit negativem Anteil von ihr weg.
+    /// Bleibt dabei leuchtend, die Helligkeit regelt die Lampe getrennt.
+    static func tinted(_ base: Int, toward tint: Int, percent: Int) -> Int {
+        let goal = percent < 0 ? tint ^ 0xFFFFFF : tint
+        let c = components(mix(base, goal, Double(min(abs(percent), 100)) / 100))
+        let high = max(c.red, c.green, c.blue)
+        guard high > 0 else { return base }
+        return pack(Int((c.red / high * 255).rounded()), Int((c.green / high * 255).rounded()), Int((c.blue / high * 255).rounded()))
+    }
+
     /// Wahrgenommene Helligkeit von 0 bis 1.
     static func brightness(_ rgb: Int) -> Double {
         let c = components(rgb)

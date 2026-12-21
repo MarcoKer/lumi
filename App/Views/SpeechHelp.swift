@@ -10,7 +10,7 @@ struct SpeechHelp: View {
 
     private let examples = [
         "Wohnzimmer dimmen", "Mach es viel heller", "Wohnzimmer rot und Küche aus", "Alles aus außer Schlafzimmer",
-        "Mir ist zu hell", "Mach es gemütlich", "In einer Viertelstunde aus", "Was ist noch an?",
+        "Mir ist zu hell", "Wohnzimmer etwas bläulicher", "Farbe kräftiger", "Mach es gemütlich", "In einer Viertelstunde aus", "Was ist noch an?",
     ]
 
     var body: some View {

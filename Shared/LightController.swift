@@ -132,6 +132,22 @@ enum LightPlanner {
         case .kelvin(let value): return kelvin(value)
         case .color(let color): return rgb(color.rgb)
         case .rgb(let value): return rgb(value)
+        case .tint(let color, let amount):
+            let white = current.kelvin ?? (current.rgb == nil ? 2700 : nil)
+            // Weißes Licht, das zu blau oder zu gelb ist, und reine Weißbirnen: den Weißton verschieben.
+            if !bulb.supportsColor || (white != nil && amount < 0) {
+                let isWarmer = [.rot, .orange, .gelb, .pink].contains(color) == (amount > 0)
+                return kelvin((white ?? 4000) + (isWarmer ? -kelvinStep : kelvinStep))
+            }
+            let base = white.map { color.isCool ? 0xFFFFFF : ColorMath.displayRGB(kelvin: $0) } ?? current.rgb ?? 0xFFFFFF
+            return rgb(ColorMath.tinted(base, toward: color.rgb, percent: amount))
+        case .saturation(let amount):
+            // Weißes Licht hat keine Sättigung, da meint „kräftiger“ die Helligkeit.
+            guard bulb.supportsColor, let value = current.rgb else {
+                return brightness(amount > 0 ? brighter(current.brightness ?? 50) : dimmer(current.brightness ?? 50))
+            }
+            let shade = ColorMath.hueSaturation(value)
+            return rgb(ColorMath.rgb(hue: shade.hue, saturation: min(max(shade.saturation + Double(amount) / 100, 0.12), 1)))
         case .preset, .custom, .effect: return nil
         }
     }
