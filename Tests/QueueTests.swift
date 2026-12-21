@@ -180,8 +180,13 @@ private final class FakeLamp: @unchecked Sendable {
         let descriptor = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
         _ = fcntl(descriptor, F_SETFL, O_NONBLOCK)
         var address = Self.address(port: ports.control)
-        let bound = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(descriptor, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        // Der Port der vorigen Lampe wird erst kurz nach ihrem Test frei.
+        var bound: Int32 = -1
+        for _ in 0..<100 where bound != 0 {
+            bound = withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(descriptor, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+            }
+            if bound != 0 { usleep(10_000) }
         }
         precondition(bound == 0, "Port \(ports.control) belegt")
         self.descriptor = descriptor
@@ -273,6 +278,7 @@ struct LocalNetworkTests {
 
     @Test func silentLampFallsBackOnceAndRecovers() async throws {
         let lamp = FakeLamp(ports: ports), lan = makeLAN()
+        lan.setForeground(true)
         lamp.behave(silent: true)
         let (first, slow) = await measure { await lan.send([.power(true)], to: bulb, verify: true) }
         #expect(!first && slow < .milliseconds(1200))
@@ -292,6 +298,19 @@ struct LocalNetworkTests {
         _ = await search
         #expect(lan.canReach(bulb), "Die Suche fand nichts, die Lampe bleibt trotzdem bekannt")
         #expect(store.loadLANAddresses()[bulb.id] == "127.0.0.1")
+    }
+
+    /// App und Widget brauchen denselben Port. Ein eingefrorenes Widget darf der App keine Antworten wegnehmen.
+    @Test func portIsFreeAgainRightAfterUse() async {
+        let lamp = FakeLamp(ports: ports), widget = makeLAN(), app = makeLAN()
+        for level in [20, 40, 60] {
+            #expect(await widget.send([.brightness(level)], to: bulb, verify: true))
+            _ = await widget.send([.brightness(level + 1)], to: bulb, verify: false)
+            let (arrived, duration) = await measure { await app.send([.brightness(level + 5)], to: bulb, verify: true) }
+            #expect(arrived && duration < .milliseconds(250))
+        }
+        #expect(lamp.current.brightness == 65)
+        #expect(widget.canReach(bulb) && app.canReach(bulb))
     }
 
     @Test func awayFromHomeSkipsLocalWay() async {

@@ -147,6 +147,7 @@ final class AppModel {
     // MARK: Steuern
 
     func becameActive() async {
+        GoveeLAN.shared.setForeground(true)
         config = store.loadConfig()
         controller = nil
         adopt(store.loadStates())
@@ -162,6 +163,7 @@ final class AppModel {
 
     /// Kurz bevor iOS Lumi anhält: was noch aussteht, gleich erledigen.
     func movedToBackground() {
+        GoveeLAN.shared.setForeground(false)
         guard let pending = wakeUpTask else { return }
         pending.cancel()
         wakeUpTask = nil

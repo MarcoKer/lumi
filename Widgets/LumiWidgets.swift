@@ -122,7 +122,9 @@ enum WidgetData {
         let stale = config.bulbs.filter {
             (store.loadStates()[$0.id]?.updatedAt ?? .distantPast).timeIntervalSinceNow < -300
         }
-        if !stale.isEmpty, let controller = try? LightController.current() {
+        if !stale.isEmpty, var controller = try? LightController.current() {
+            // Zum Abfragen reicht die Cloud, der schnelle Weg bleibt für die App und fürs Schalten frei.
+            controller.lan = nil
             _ = try? await controller.refreshStates(of: stale)
         }
         return tiles()

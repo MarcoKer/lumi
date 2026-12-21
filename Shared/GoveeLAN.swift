@@ -5,8 +5,9 @@ import Foundation
 /// Viel schneller als die Cloud, funktioniert aber nur zu Hause und nur bei Lampen,
 /// bei denen in der Govee-App „LAN-Steuerung“ eingeschaltet ist.
 ///
-/// Lampen antworten immer an Port 4002. Deshalb gibt es einen gemeinsamen Socket, der Antworten laufend annimmt.
-/// So blockiert weder die Suche noch eine stumme Lampe die Befehle an andere Lampen.
+/// Lampen antworten immer an Port 4002. Deshalb teilen sich alle Anfragen einen Socket, so blockiert weder die Suche
+/// noch eine stumme Lampe die Befehle an andere Lampen. App und Widget brauchen denselben Port: Er bleibt nur so lange
+/// belegt, wie eine Antwort erwartet wird. Sonst schluckt ein eingefrorenes Widget die Antworten für die App.
 final class GoveeLAN: @unchecked Sendable {
     static let shared = GoveeLAN()
 
@@ -45,7 +46,8 @@ final class GoveeLAN: @unchecked Sendable {
     // Nur auf `queue`:
     private var socketFD: Int32 = -1
     private var source: DispatchSourceRead?
-    private var lastUse = Date.distantPast
+    /// Anfragen, die gerade auf Antworten warten.
+    private var listeners = 0
     private var waiting: [String: [UUID: CheckedContinuation<Status?, Never>]] = [:]
     private var found: [String: String] = [:]
     private var lastSendError: Int32 = 0
@@ -53,6 +55,8 @@ final class GoveeLAN: @unchecked Sendable {
     private let lock = NSLock()
     /// Geschützt durch `lock`: Lampen, die zuletzt nicht geantwortet haben. So lange geht es über die Cloud.
     private var silentUntil: [String: Date] = [:]
+    /// Geschützt durch `lock`: Nur solange Lumi offen ist, klopft es bei stummen Lampen an. `nil` im Widget.
+    private var isForeground: Bool?
     /// Geschützt durch `lock`: im Speicher, damit nicht jeder Befehl die Datei liest.
     private var known: [String: String]?
 
@@ -98,14 +102,16 @@ final class GoveeLAN: @unchecked Sendable {
 
     func canReach(_ bulb: Bulb) -> Bool { address(of: bulb.id) != nil }
 
+    func setForeground(_ isForeground: Bool) { lock.withLock { self.isForeground = isForeground } }
+
     /// Merkt sich eine stumme Lampe und klopft weiter an. Sobald sie antwortet, geht es wieder lokal.
     private func markSilent(_ bulbID: String, ip: String) {
         lock.withLock { silentUntil[bulbID] = .now.addingTimeInterval(20) }
-        for delay in stride(from: 1.0, through: 19, by: 2) {
-            queue.asyncAfter(deadline: .now() + delay) { [weak self] in
-                guard let self else { return }
-                let isSilent = lock.withLock { silentUntil[bulbID] != nil }
-                if isSilent { transmit(Self.statusRequest, to: ip, port: ports.control) }
+        Task { [weak self] in
+            for _ in 0..<9 {
+                try? await Task.sleep(for: .seconds(2))
+                guard let self, lock.withLock({ isForeground == true && silentUntil[bulbID] != nil }) else { return }
+                _ = await ask(ip)
             }
         }
     }
@@ -120,8 +126,12 @@ final class GoveeLAN: @unchecked Sendable {
         let ips = Array(addresses().values)
         let hosts = ips + Self.localHosts().filter { !ips.contains($0) }
         let started = Date.now
-        queue.sync { found = [:] }
-        for _ in 0..<rounds {
+        queue.sync {
+            found = [:]
+            listeners += 1
+        }
+        // Wird Lumi verlassen, endet die Suche, damit der Port fürs Widget frei ist.
+        for _ in 0..<rounds where lock.withLock({ isForeground != false }) {
             for start in stride(from: 0, to: hosts.count, by: 16) {
                 queue.async { [self] in
                     for host in hosts[start..<min(start + 16, hosts.count)] {
@@ -132,7 +142,10 @@ final class GoveeLAN: @unchecked Sendable {
             }
             try? await Task.sleep(for: .milliseconds(500))
         }
-        let result = queue.sync { found }
+        let result = queue.sync {
+            stopListening()
+            return found
+        }
         remember(result)
         GoveeLog.note("LAN-Suche: \(hosts.count) Adressen, \(result.count) Lampen antworten, \(addresses().count) bekannt, \(Self.milliseconds(since: started)) ms")
         return Set(result.keys)
@@ -196,7 +209,13 @@ final class GoveeLAN: @unchecked Sendable {
     private func transmit(_ messages: [Data], to ip: String) async {
         for (index, message) in messages.enumerated() {
             if index > 0 { try? await Task.sleep(for: .milliseconds(30)) }
-            queue.async { [self] in transmit(message, to: ip, port: ports.control) }
+            // Erst weiter, wenn das Paket wirklich raus ist, sonst könnten sich Befehle überholen.
+            await withCheckedContinuation { continuation in
+                queue.async { [self] in
+                    transmit(message, to: ip, port: ports.control)
+                    continuation.resume()
+                }
+            }
         }
     }
 
@@ -204,10 +223,13 @@ final class GoveeLAN: @unchecked Sendable {
         await withCheckedContinuation { continuation in
             queue.async { [self] in
                 let id = UUID()
+                listeners += 1
                 waiting[ip, default: [:]][id] = continuation
                 transmit(Self.statusRequest, to: ip, port: ports.control)
                 queue.asyncAfter(deadline: .now() + wait) { [self] in
-                    waiting[ip]?.removeValue(forKey: id)?.resume(returning: nil)
+                    guard let continuation = waiting[ip]?.removeValue(forKey: id) else { return }
+                    stopListening()
+                    continuation.resume(returning: nil)
                 }
             }
         }
@@ -258,7 +280,10 @@ final class GoveeLAN: @unchecked Sendable {
             lock.withLock {
                 for (id, address) in known ?? [:] where address == ip { silentUntil[id] = nil }
             }
-            waiting.removeValue(forKey: ip)?.values.forEach { $0.resume(returning: status) }
+            for continuation in (waiting.removeValue(forKey: ip) ?? [:]).values {
+                stopListening()
+                continuation.resume(returning: status)
+            }
         }
     }
 
@@ -303,7 +328,7 @@ final class GoveeLAN: @unchecked Sendable {
     // MARK: Socket, nur auf `queue`
 
     private func transmit(_ data: Data, to ip: String, port: UInt16) {
-        lastUse = .now
+        defer { if listeners == 0 { closeSocket() } }
         guard openSocket() else { return }
         var code = Self.send(data, to: ip, port: port, over: socketFD)
         // Nach einer Pause im Hintergrund nimmt iOS der App den Socket weg.
@@ -361,7 +386,6 @@ final class GoveeLAN: @unchecked Sendable {
         source.resume()
         self.source = source
         socketFD = descriptor
-        closeWhenIdle()
         return true
     }
 
@@ -371,12 +395,10 @@ final class GoveeLAN: @unchecked Sendable {
         socketFD = -1
     }
 
-    /// Gibt Port 4002 wieder frei, sonst landen Antworten fürs Widget bei der App.
-    private func closeWhenIdle() {
-        queue.asyncAfter(deadline: .now() + 2) { [weak self] in
-            guard let self, socketFD >= 0 else { return }
-            if Date.now.timeIntervalSince(lastUse) > 2 { closeSocket() } else { closeWhenIdle() }
-        }
+    /// Gibt den Port frei, sobald niemand mehr auf Antworten wartet.
+    private func stopListening() {
+        listeners -= 1
+        if listeners == 0 { closeSocket() }
     }
 
     private func readReplies(from descriptor: Int32) {

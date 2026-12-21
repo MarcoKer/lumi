@@ -182,6 +182,7 @@ struct LightController: Sendable {
         let started = Date.now
         var fresh: [String: BulbState] = [:]
         var firstError: Error?
+        let localCount = bulbs.filter { lan?.canReach($0) == true }.count
         await withTaskGroup(of: (String, Result<BulbState, Error>).self) { group in
             // Während ein Herz oder ein Befehl läuft, meldet die Birne nur einen Zwischenstand.
             for bulb in bulbs where !queue.isBusy(bulb.id) {
@@ -203,6 +204,8 @@ struct LightController: Sendable {
                 }
             }
         }
+        let duration = Int(Date.now.timeIntervalSince(started) * 1000)
+        GoveeLog.note("Zustand von \(fresh.count) von \(bulbs.count) Birnen nach \(duration) ms, \(localCount) lokal gefragt")
         store.merge(states: fresh)
         if fresh.isEmpty, let firstError { throw firstError }
         return store.loadStates()
