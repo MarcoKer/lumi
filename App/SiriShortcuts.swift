@@ -43,7 +43,7 @@ struct SpokenWish: Hashable {
 
     /// „Auf 30 Prozent“, „um 5 Prozent höher“. Andere Zahlen versteht „Frag Lumi“.
     /// Kein „heller“ oder „dunkler“ im Wortlaut, sonst bietet Siri bei „im Wohnzimmer dunkler“ all diese Sätze zur Auswahl an.
-    static let levels = stride(from: 10, through: 100, by: 10).map { SpokenWish("auf \($0) Prozent", .brightness($0)) }
+    static let levels = [10, 20, 30, 50, 70, 100].map { SpokenWish("auf \($0) Prozent", .brightness($0)) }
         + [5, 10, 20].flatMap { [SpokenWish("um \($0) Prozent höher", .change($0)), SpokenWish("um \($0) Prozent niedriger", .change(-$0))] }
 }
 
@@ -64,7 +64,7 @@ struct LightCommandEntity: AppEntity {
     /// - Parameter place: „im Wohnzimmer“, „Stehlampe“ oder nichts für den Standardraum.
     init(target: LightTarget, place: String?, wish: SpokenWish) {
         id = "\(target.id)|\(wish.actions.map(\.id).joined(separator: "+"))|\(wish.words)|\(place ?? "")"
-        title = [place, wish.words].compactMap { $0 }.joined(separator: " ")
+        title = [place, wish.words].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
         commands = wish.actions.map { .init(target: target, action: $0) }
     }
 
@@ -103,8 +103,8 @@ struct LightCommandEntity: AppEntity {
         self.init(target: target, place: parts.count >= 4 ? (parts[3].isEmpty ? nil : parts[3]) : place, wish: wish)
     }
 
-    /// iOS lernt höchstens 1000 Sätze pro App. Bei drei Satzmustern bleibt so genug Luft für die übrigen Befehle.
-    static let limit = 310
+    /// iOS lernt höchstens 1000 Sätze pro App. Bei vier Satzmustern bleibt so genug Luft für die festen Sätze.
+    static let limit = 240
 
     /// Das Wichtigste zuerst, damit bei vielen Räumen nur seltene Befehle wegfallen. Die versteht „Frag Lumi“ trotzdem.
     /// Jeder Raum kostet gut 50 Plätze, ab drei Räumen wird es eng.
@@ -125,13 +125,16 @@ struct LightCommandEntity: AppEntity {
         for lamp in config.lamps where !roomNames.contains(lamp.name) && (lamp.roomID == nil || config.lamps(in: lamp.roomID).count > 1) {
             result += power.map { .init(target: .lamp(lamp.id), place: lamp.name, wish: $0) }
         }
-        // „Lumi Wohnzimmer dimmen“, ganz ohne „im“.
-        for wish in SpokenWish.basics.prefix(3) { result += config.rooms.map { .init(target: .room($0.id), place: $0.name, wish: wish) } }
+        // „Lumi Wohnzimmer dunkler“, ganz ohne „im“. Diese Form trifft Siri am häufigsten.
+        for wish in SpokenWish.basics { result += config.rooms.map { .init(target: .room($0.id), place: $0.name, wish: wish) } }
+        // „Dimm das Licht im Wohnzimmer“: Hier steht nur der Ort, das Satzmuster bringt das Dimmen mit.
+        result += config.rooms.map { .init(target: .room($0.id), place: $0.spokenPlace, wish: SpokenWish("", .dim)) }
+        result.append(.init(target: .all, place: "überall", wish: SpokenWish("", .dim)))
         result += rooms(SpokenWish.verbs) + everywhere(SpokenWish.verbs)
         result += rooms(SpokenWish.looks) + everywhere(SpokenWish.looks)
-        result += rooms(SpokenWish.levels) + everywhere(SpokenWish.levels)
-        result += rooms(SpokenWish.chains) + rooms(SpokenWish.others) + rooms(SpokenWish.colorChains)
-        result += everywhere(SpokenWish.chains) + everywhere(SpokenWish.others) + everywhere(SpokenWish.colorChains)
+        result += everywhere(SpokenWish.chains) + everywhere(SpokenWish.levels)
+        result += rooms(SpokenWish.levels) + rooms(SpokenWish.chains)
+        result += rooms(SpokenWish.others) + everywhere(SpokenWish.others) + rooms(SpokenWish.colorChains) + everywhere(SpokenWish.colorChains)
         return Array(result.prefix(limit))
     }
 }
@@ -143,7 +146,9 @@ struct LightCommandQuery: EntityStringQuery {
     }
 
     func suggestedEntities() async throws -> [LightCommandEntity] {
-        LightCommandEntity.all(in: HomeStore.shared.loadConfig())
+        let commands = LightCommandEntity.all(in: HomeStore.shared.loadConfig())
+        GoveeLog.note("Siri lernt \(commands.count) Sätze")
+        return commands
     }
 
     func entities(matching string: String) async throws -> [LightCommandEntity] {
@@ -172,72 +177,6 @@ struct LightCommandIntent: AppIntent {
     init(_ action: LightAction) { command = LightCommandEntity(target: .automatic, place: nil, wish: SpokenWish(action)) }
 
     func perform() async throws -> some IntentResult & ProvidesDialog { .result(dialog: "\(try await SiriRunner.run(command))") }
-}
-
-/// Ein Raum, wie Siri ihn hört. Getrennt vom Widget: Dort darf der erste Raum als Standard einspringen,
-/// hier hätte Siri damit bei einem Raum, den es noch nicht kennt, still im falschen Zimmer geschaltet.
-struct SpokenRoomEntity: AppEntity {
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Raum"
-    static let defaultQuery = SpokenRoomQuery()
-
-    /// ID eines `LightTarget`.
-    let id: String
-    let name: String
-    let symbol: String
-
-    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)", image: .init(systemName: symbol)) }
-
-    init(_ room: RoomEntity) {
-        id = room.id
-        name = room.name
-        symbol = room.symbol
-    }
-
-    static func available(in config: HomeConfig) -> [SpokenRoomEntity] { RoomEntity.available(in: config).map(SpokenRoomEntity.init) }
-
-    /// Der Raum in einer Antwort wie „Büro“, „im Büro“ oder „das Bürolicht“.
-    static func matching(_ text: String, in config: HomeConfig) -> [SpokenRoomEntity] {
-        guard case .commands(let hits) = CommandParser(config: config).understand("\(text) an") else { return [] }
-        let ids = Set(hits.map(\.target.id))
-        return available(in: config).filter { ids.contains($0.id) }
-    }
-}
-
-/// Bewusst ohne `defaultResult`: Ohne sicheren Treffer soll Siri nachfragen.
-struct SpokenRoomQuery: EntityStringQuery {
-    func entities(for identifiers: [String]) async throws -> [SpokenRoomEntity] {
-        SpokenRoomEntity.available(in: HomeStore.shared.loadConfig()).filter { identifiers.contains($0.id) }
-    }
-
-    func suggestedEntities() async throws -> [SpokenRoomEntity] {
-        let rooms = SpokenRoomEntity.available(in: HomeStore.shared.loadConfig())
-        GoveeLog.note("Siri lernt Räume: " + rooms.map(\.name).joined(separator: ", "))
-        return rooms
-    }
-
-    func entities(matching string: String) async throws -> [SpokenRoomEntity] {
-        let hits = SpokenRoomEntity.matching(string, in: HomeStore.shared.loadConfig())
-        GoveeLog.note("Siri sucht Raum „\(string)“: \(hits.isEmpty ? "nichts" : hits.map(\.name).joined(separator: ", "))")
-        return hits
-    }
-}
-
-/// „Dimm das Licht im Wohnzimmer“, hier steht der Befehl vor dem Raum.
-struct DimRoomIntent: AppIntent {
-    static let title: LocalizedStringResource = "Raum dimmen"
-    static let description = IntentDescription("Macht das Licht in einem Raum deutlich dunkler.")
-    static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
-
-    @Parameter(title: "Raum", requestValueDialog: "In welchem Raum?")
-    var room: SpokenRoomEntity
-
-    static var parameterSummary: some ParameterSummary { Summary("\(\.$room) dimmen") }
-
-    func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let target = LightTarget(id: room.id) else { throw LightError.nothingFound }
-        GoveeLog.note("Siri: „\(room.name) dimmen“")
-        return .result(dialog: "\(try await SiriRunner.run(.init(target: target, action: .dim)))")
-    }
 }
 
 /// „Frag Lumi“, danach ein frei gesprochener Satz.
@@ -372,19 +311,11 @@ struct LumiShortcuts: AppShortcutsProvider {
                 "\(.applicationName) \(\.$command)",
                 "Mach das \(.applicationName) \(\.$command)",
                 "Schalte das \(.applicationName) \(\.$command)",
+                // Mit den Orts-Einträgen: „Dimm das Licht im Wohnzimmer“.
+                "Dimm das \(.applicationName) \(\.$command)",
             ],
             shortTitle: "Licht steuern",
             systemImageName: "lightbulb.fill"
-        )
-        AppShortcut(
-            intent: DimRoomIntent(),
-            phrases: [
-                "Dimm das \(.applicationName) im \(\.$room)",
-                "Dimm das \(.applicationName) in der \(\.$room)",
-                "Dimm \(\.$room) mit \(.applicationName)",
-            ],
-            shortTitle: "Raum dimmen",
-            systemImageName: "light.min"
         )
         AppShortcut(
             intent: LightCommandIntent(.dim),
