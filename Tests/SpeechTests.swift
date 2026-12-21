@@ -206,6 +206,38 @@ struct SpeechTests {
             == ["in der Küche", "im Flur", "auf der Dachterrasse", "auf dem Balkon", "in der Speisekammer"])
     }
 
+    /// „Mach das Licht im Büro dunkler“ hat das Wohnzimmer gedimmt, weil Siri das neue Büro noch nicht kannte und den ersten Raum nahm.
+    @Test func newRoomIsNeverMistakenForAnotherOne() async {
+        var config = config
+        config.rooms.append(Room(name: "Büro", symbol: "desktopcomputer"))
+        let titles = Set(LightCommandEntity.all(in: config).map(\.title))
+        for wish in ["an", "aus", "dimmen", "dunkler", "dunkler machen", "heller", "normal"] { #expect(titles.contains("im Büro \(wish)"), "\(wish) fehlt") }
+
+        func heard(_ text: String) -> [String] { SpokenRoomEntity.matching(text, in: config).map(\.name) }
+        for text in ["Büro", "im Büro", "das Bürolicht", "büro bitte"] { #expect(heard(text) == ["Büro"], "\(text)") }
+        #expect(heard("Wohnzimmer") == ["Wohnzimmer"] && heard("alle") == ["Alle Lampen"])
+        #expect(heard("Hobbykeller").isEmpty && heard("").isEmpty)
+        // Ohne Treffer soll Siri nachfragen statt zu raten.
+        #expect(await SpokenRoomQuery().defaultResult() == nil)
+    }
+
+    /// Drei Räume und zehn Lampen, so wie bei uns: Der dritte Raum darf keine alltäglichen Sätze verdrängen.
+    @Test func threeRoomsKeepEverydaySentences() {
+        var config = HomeConfig()
+        config.rooms = ["Wohnzimmer", "Schlafzimmer", "Büro"].map { Room(name: $0) }
+        let lamps: [(String, Int?)] = [("Deckenlampe", 0), ("Schlafzimmer", 1), ("Schlafzimmer 2", 1), ("Schlafzimmer 3", 1), ("Schlafzimmer 4", 1), ("Office", 2),
+                                       ("Stehlampe Fenster", nil), ("Stehlampe Kommode", nil), ("Kugel", nil), ("Birne", nil)]
+        config.lamps = lamps.map { name, room in Lamp(name: name, bulbIDs: [name], roomID: room.map { config.rooms[$0].id }) }
+        let titles = Set(LightCommandEntity.all(in: config).map(\.title))
+        for title in ["aus", "ausmachen", "dunkler machen", "rot", "Gemütlich", "Filmabend", "normal", "Kugel an", "Schlafzimmer 2 aus", "Büro aus"] {
+            #expect(titles.contains(title), "\(title) fehlt")
+        }
+        for wish in ["an", "dunkler", "ausschalten", "normal", "Filmabend", "blau", "an und wärmer", "bläulicher", "ganz hell", "an und rot"] {
+            for place in ["im Wohnzimmer", "im Schlafzimmer", "im Büro"] { #expect(titles.contains("\(place) \(wish)"), "\(place) \(wish) fehlt") }
+        }
+        #expect(!titles.contains("Office an"))
+    }
+
     /// iOS lernt höchstens 1000 Sätze: Muster mal Befehle, dazu die Raummuster und feste Sätze.
     @Test func phraseBudgetHoldsForLargeHomes() {
         var config = config

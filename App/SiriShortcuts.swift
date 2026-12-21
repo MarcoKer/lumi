@@ -33,9 +33,13 @@ struct SpokenWish: Hashable {
         SpokenWish("an und gemütlich", .on, .preset(.cozy)),
         SpokenWish("wärmer und dunkler", .warmer, .dimmer), SpokenWish("wärmer und heller", .warmer, .brighter),
         SpokenWish("dunkler und wärmer", .dimmer, .warmer), SpokenWish("kälter und heller", .cooler, .brighter),
-    ] + NamedColor.allCases.map { SpokenWish("an und \($0.title)", .on, .color($0)) }
+    ]
+    static let colorChains = NamedColor.allCases.map { SpokenWish("an und \($0.title)", .on, .color($0)) }
 
-    static let others = LightAction.spoken.filter { action in !basics.contains { $0.actions == [action] } }.map(SpokenWish.init)
+    /// Stimmungen und einfache Farben, die sagt man oft auch ohne Raum: „Licht rot“.
+    static let looks = PresetScene.allCases.map { SpokenWish(.preset($0)) } + NamedColor.allCases.map { SpokenWish(.color($0)) }
+
+    static let others = LightAction.spoken.filter { action in !(basics + looks).contains { $0.actions == [action] } }.map(SpokenWish.init)
 }
 
 /// Siri erlaubt pro Satz nur eine Variable. Deshalb ist „im Wohnzimmer rot“ ein einziger Wert aus Raum und Wunsch.
@@ -98,6 +102,7 @@ struct LightCommandEntity: AppEntity {
     static let limit = 232
 
     /// Das Wichtigste zuerst, damit bei vielen Räumen nur seltene Befehle wegfallen. Die versteht „Frag Lumi“ trotzdem.
+    /// Jeder Raum kostet gut 50 Plätze, ab drei Räumen wird es eng.
     static func all(in config: HomeConfig) -> [LightCommandEntity] {
         func everywhere(_ wishes: [SpokenWish]) -> [LightCommandEntity] {
             wishes.map { LightCommandEntity(target: .automatic, place: nil, wish: $0) }
@@ -111,13 +116,16 @@ struct LightCommandEntity: AppEntity {
         var result = everywhere(SpokenWish.basics) + rooms(SpokenWish.basics)
         result += power.flatMap { wish in ["alles", "überall"].map { LightCommandEntity(target: .all, place: $0, wish: wish) } }
         result += config.scenes.map(LightCommandEntity.init)
-        for lamp in config.lamps where !roomNames.contains(lamp.name) {
+        // Die einzige Lampe im Raum schaltet man über den Raum.
+        for lamp in config.lamps where !roomNames.contains(lamp.name) && (lamp.roomID == nil || config.lamps(in: lamp.roomID).count > 1) {
             result += power.map { .init(target: .lamp(lamp.id), place: lamp.name, wish: $0) }
         }
         // „Lumi Wohnzimmer dimmen“, ganz ohne „im“.
-        for wish in SpokenWish.basics { result += config.rooms.map { .init(target: .room($0.id), place: $0.name, wish: wish) } }
-        result += rooms(SpokenWish.verbs) + rooms(SpokenWish.chains) + rooms(SpokenWish.others)
-        result += everywhere(SpokenWish.verbs) + everywhere(SpokenWish.chains) + everywhere(SpokenWish.others)
+        for wish in SpokenWish.basics.prefix(3) { result += config.rooms.map { .init(target: .room($0.id), place: $0.name, wish: wish) } }
+        result += rooms(SpokenWish.verbs) + everywhere(SpokenWish.verbs)
+        result += rooms(SpokenWish.looks) + everywhere(SpokenWish.looks)
+        result += rooms(SpokenWish.chains) + rooms(SpokenWish.others) + rooms(SpokenWish.colorChains)
+        result += everywhere(SpokenWish.chains) + everywhere(SpokenWish.others) + everywhere(SpokenWish.colorChains)
         return Array(result.prefix(limit))
     }
 }
@@ -164,6 +172,54 @@ struct LightCommandIntent: AppIntent {
     }
 }
 
+/// Ein Raum, wie Siri ihn hört. Getrennt vom Widget: Dort darf der erste Raum als Standard einspringen,
+/// hier hätte Siri damit bei einem Raum, den es noch nicht kennt, still im falschen Zimmer geschaltet.
+struct SpokenRoomEntity: AppEntity {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Raum"
+    static let defaultQuery = SpokenRoomQuery()
+
+    /// ID eines `LightTarget`.
+    let id: String
+    let name: String
+    let symbol: String
+
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)", image: .init(systemName: symbol)) }
+
+    init(_ room: RoomEntity) {
+        id = room.id
+        name = room.name
+        symbol = room.symbol
+    }
+
+    static func available(in config: HomeConfig) -> [SpokenRoomEntity] { RoomEntity.available(in: config).map(SpokenRoomEntity.init) }
+
+    /// Der Raum in einer Antwort wie „Büro“, „im Büro“ oder „das Bürolicht“.
+    static func matching(_ text: String, in config: HomeConfig) -> [SpokenRoomEntity] {
+        guard case .commands(let hits) = CommandParser(config: config).understand("\(text) an") else { return [] }
+        let ids = Set(hits.map(\.target.id))
+        return available(in: config).filter { ids.contains($0.id) }
+    }
+}
+
+/// Bewusst ohne `defaultResult`: Ohne sicheren Treffer soll Siri nachfragen.
+struct SpokenRoomQuery: EntityStringQuery {
+    func entities(for identifiers: [String]) async throws -> [SpokenRoomEntity] {
+        SpokenRoomEntity.available(in: HomeStore.shared.loadConfig()).filter { identifiers.contains($0.id) }
+    }
+
+    func suggestedEntities() async throws -> [SpokenRoomEntity] {
+        let rooms = SpokenRoomEntity.available(in: HomeStore.shared.loadConfig())
+        GoveeLog.note("Siri lernt Räume: " + rooms.map(\.name).joined(separator: ", "))
+        return rooms
+    }
+
+    func entities(matching string: String) async throws -> [SpokenRoomEntity] {
+        let hits = SpokenRoomEntity.matching(string, in: HomeStore.shared.loadConfig())
+        GoveeLog.note("Siri sucht Raum „\(string)“: \(hits.isEmpty ? "nichts" : hits.map(\.name).joined(separator: ", "))")
+        return hits
+    }
+}
+
 /// „Dimm das Licht im Wohnzimmer“, hier steht der Befehl vor dem Raum.
 struct DimRoomIntent: AppIntent {
     static let title: LocalizedStringResource = "Raum dimmen"
@@ -171,7 +227,7 @@ struct DimRoomIntent: AppIntent {
     static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
     @Parameter(title: "Raum", requestValueDialog: "In welchem Raum?")
-    var room: RoomEntity
+    var room: SpokenRoomEntity
 
     static var parameterSummary: some ParameterSummary { Summary("\(\.$room) dimmen") }
 

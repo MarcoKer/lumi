@@ -42,6 +42,7 @@ struct RoomQuery: EntityQuery {
         RoomEntity.available(in: HomeStore.shared.loadConfig())
     }
 
+    /// Fürs Widget, damit es sofort etwas zeigt. Siri nimmt deshalb `SpokenRoomQuery`.
     func defaultResult() async -> RoomEntity? {
         RoomEntity.available(in: HomeStore.shared.loadConfig()).first
     }

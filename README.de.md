@@ -138,6 +138,8 @@ in der Nähe, dann auf der Uhr Einstellungen > Datenschutz & Sicherheit > Entwic
 ## Wenn etwas nicht reagiert
 
 - „… ist offline“: Die Lampe hat kein WLAN. In der Govee-App muss ihr WLAN-Zeichen leuchten.
+- Zwei WLANs, eins nur mit 5 GHz? Das iPhone darf im 5-GHz-WLAN bleiben, solange beide vom selben Router kommen und keins ein
+  Gastnetz ist. Die Lampen selbst können nur 2,4 GHz.
 - Einstellungen > Govee-Protokoll zeigt die letzten Befehle mit Dauer und Antwort, ohne API-Key.
 
 ## Entwicklung

@@ -50,6 +50,7 @@ You need a Mac with a recent Xcode (Lumi is built with Xcode 27), an iPhone with
 5. Enter the API key in the app. You can also explore Lumi with sample lamps first.
 
 For fast local control, switch on *LAN Control* for each lamp in the Govee Home app, then tap *Schnell im WLAN* in Lumi's settings.
+The lamps only support 2.4 GHz Wi-Fi. Your iPhone can stay on 5 GHz as long as both bands belong to the same home network.
 
 The [German guide](README.de.md) covers everything in more detail, including Siri phrases, a second iPhone and Apple Home.
 
