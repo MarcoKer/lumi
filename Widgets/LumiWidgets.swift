@@ -248,9 +248,9 @@ struct RoomTileButton: View {
         Button(intent: SetRoomPowerIntent(targetID: tile.room.id, turnOn: !isOn)) {
             Group {
                 if isCompact {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 0) {
                         Image(systemName: tile.room.symbol)
-                            .font(.body)
+                            .font(showsStatus ? .subheadline : .body)
                             .opacity(isOn ? 1 : 0.5)
                         Spacer(minLength: 0)
                         // Feste Größe, sonst schrumpft jede Kachel unterschiedlich stark.
@@ -262,7 +262,9 @@ struct RoomTileButton: View {
                             Text(status).font(.caption2).opacity(0.8).lineLimit(1)
                         }
                     }
-                    .padding(10)
+                    // Mit Statuszeile knapper, sonst ragen zwei Reihen über den Rand des mittleren Widgets.
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, showsStatus ? 7 : 10)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 } else {
                     HStack(spacing: 10) {
