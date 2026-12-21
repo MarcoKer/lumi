@@ -34,8 +34,12 @@ struct CommandParser: Sendable {
         func hide(_ name: String, as token: String) -> Bool {
             let name = Self.normalize(name)
             guard !name.isEmpty else { return false }
-            let pattern = "(?<= )\(NSRegularExpression.escapedPattern(for: name))(s|es|n)?(?= )"
-            let replaced = sentence.replacingOccurrences(of: pattern, with: token, options: .regularExpression)
+            let escaped = NSRegularExpression.escapedPattern(for: name)
+            // „Wohnzimmerlicht“, „Küchenlampen“, „Schlafzimmerbeleuchtung“ werden zu Raum und Licht getrennt.
+            let compound = "(?<= )\(escaped)(s|es|n)?(licht|lichter|lampe|lampen|leuchte|leuchten|beleuchtung)(?= )"
+            let replaced = sentence
+                .replacingOccurrences(of: compound, with: "\(token) licht", options: .regularExpression)
+                .replacingOccurrences(of: "(?<= )\(escaped)(s|es|n)?(?= )", with: token, options: .regularExpression)
             defer { sentence = replaced }
             return replaced != sentence
         }

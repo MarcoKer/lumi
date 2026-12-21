@@ -23,7 +23,9 @@ struct LightCommandEntity: AppEntity {
     init(target: LightTarget, name: String?, action: LightAction) {
         id = "\(target.id)|\(action.id)"
         title = [name, action.title].compactMap { $0 }.joined(separator: " ")
-        synonyms = action.spokenSynonyms.map { [name, $0].compactMap { $0 }.joined(separator: " ") }
+        // „Lumi Wohnzimmerlicht aus“
+        let light = if case .room = target, let name { ["\(name)licht \(action.title)"] } else { [String]() }
+        synonyms = light + action.spokenSynonyms.map { [name, $0].compactMap { $0 }.joined(separator: " ") }
     }
 
     init(_ scene: CustomScene) {
@@ -63,8 +65,8 @@ struct LightCommandEntity: AppEntity {
         return .init(target: target, action: action)
     }
 
-    /// iOS lernt höchstens 1000 Sätze pro App. Bei sechs Satzmustern bleibt so genug Luft für die übrigen Befehle.
-    static let limit = 155
+    /// iOS lernt höchstens 1000 Sätze pro App. Bei sieben Satzmustern bleibt so genug Luft für die übrigen Befehle.
+    static let limit = 130
 
     /// Das Wichtigste zuerst, damit bei vielen Räumen nur seltene Befehle wegfallen. Die versteht „Frag Lumi“ trotzdem.
     static func all(in config: HomeConfig) -> [LightCommandEntity] {
@@ -257,6 +259,7 @@ struct LumiShortcuts: AppShortcutsProvider {
             // „Mach das Licht im Wohnzimmer rot“, „Licht aus“.
             phrases: [
                 "\(.applicationName) \(\.$command)",
+                "\(.applicationName) im \(\.$command)",
                 "Mach \(.applicationName) \(\.$command)",
                 "Mach das \(.applicationName) \(\.$command)",
                 "Mach das \(.applicationName) im \(\.$command)",

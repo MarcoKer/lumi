@@ -160,6 +160,7 @@ private struct SiriSection: View {
         let room = model.config.rooms.first?.name ?? "Wohnzimmer"
         Section {
             Text("„Hey Siri, Licht aus“")
+            Text("„Hey Siri, Licht im \(room) aus“")
             Text("„Hey Siri, mach das Licht im \(room) rot“")
             Text("„Hey Siri, dimm das Licht im \(room)“")
             Text("„Hey Siri, frag Lumi“, dann frei sprechen")
@@ -174,7 +175,7 @@ private struct SiriSection: View {
         } header: {
             Text("Siri")
         } footer: {
-            Text("Statt „Licht“ geht auch „Lumi“. Eins davon gehört in den Satz, damit Siri weiß, welche App gemeint ist. Ohne Raum ändern Farbe und Helligkeit nur Lampen, die gerade an sind.")
+            Text("Statt „Licht“ geht auch „Lumi“. Eins davon muss als eigenes Wort im Satz stehen, damit Siri weiß, welche App gemeint ist. „\(room)licht“ reicht dafür nicht. Ohne Raum ändern Farbe und Helligkeit nur Lampen, die gerade an sind.")
         }
     }
 }

@@ -45,6 +45,10 @@ struct SpeechTests {
         ("schalte bitte das Licht in der Küche ein", "Küche:on"), ("schalt die Küche ab", "Küche:off"),
         ("mach das rote Licht im Wohnzimmer aus", "Wohnzimmer:off"), ("kannst du überall das Licht ausmachen", "alles:off"),
         ("mach das Licht im Wohnzimmer wieder an", "Wohnzimmer:on"), ("lösch das Licht in der Küche", "Küche:off"),
+        // Zusammengesetzte Wörter
+        ("Wohnzimmerlicht aus", "Wohnzimmer:off"), ("mach das Schlafzimmerlicht rot", "Schlafzimmer:color:rot"),
+        ("Küchenbeleuchtung dimmen", "Küche:dim"), ("Küchenlampen dimmen", "Küchenlampe:dim"), ("schalte die Wohnzimmerbeleuchtung ein", "Wohnzimmer:on"),
+        ("ist das Wohnzimmerlicht noch an?", "?Wohnzimmer"), ("Wohnzimmerlicht und Küchenlicht aus", "Wohnzimmer:off Küche:off"),
         // Farben und Weißton
         ("mach Wohnzimmer rot", "Wohnzimmer:color:rot"), ("ich hätte gern blaues Licht im Schlafzimmer", "Schlafzimmer:color:blau"),
         ("Wohnzimmer hellblau", "Wohnzimmer:rgb:7566335"), ("warmes Licht im Wohnzimmer", "Wohnzimmer:ct:2700"),
@@ -108,7 +112,7 @@ struct SpeechTests {
         var config = config
         for index in 0..<8 { config.rooms.append(Room(name: "Zimmer \(index)")) }
         let commands = LightCommandEntity.all(in: config)
-        #expect(commands.count * 6 + (config.rooms.count + 1) * 3 + 20 <= 1000)
+        #expect(commands.count * 7 + (config.rooms.count + 1) * 3 + 20 <= 1000)
         for room in config.rooms {
             for action in ["on", "off", "dim"] { #expect(commands.contains { $0.id == "room:\(room.id.uuidString)|\(action)" }) }
         }

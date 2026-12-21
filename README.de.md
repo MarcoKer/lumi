@@ -69,6 +69,7 @@ dafür die Datei einfach noch mal schicken.
 | „Frag Lumi“, dann „was ist noch an?“ | Lumi antwortet |
 
 Apple verlangt den App-Namen im Satz. „Licht“ gilt für Siri als zweiter Name von Lumi, deshalb klingen die Sätze normal.
+Es muss aber ein eigenes Wort sein: „Licht im Wohnzimmer aus“ geht, „Wohnzimmerlicht aus“ erkennt Siri nicht als Lumi.
 Versteht Lumi einen freien Satz nicht, fragt es Apples Sprachmodell auf dem iPhone (ab iOS 26, mit Apple Intelligence).
 
 Ganz ohne „Licht“ und „Lumi“ („Hey Siri, Wohnzimmer rot“) gibt es zwei Wege:
