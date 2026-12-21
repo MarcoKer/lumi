@@ -284,7 +284,7 @@ enum SiriRunner {
                 let config = HomeStore.shared.loadConfig()
                 let bulbs = config.lamps(for: command.target).flatMap(config.bulbs)
                 _ = try? await LightController.current().refreshStates(of: bulbs)
-                try await SleepScheduler.start(after: Double(minutes) * 60, target: command.target)
+                try await SleepScheduler.start(after: Double(minutes) * 60, target: command.target, isForeground: await Fades.isAppOpen())
                 return "\(config.name(of: command.target)): Licht geht in \(minutes) Minuten aus."
             }
             return try await LightController.current().run(command.action, on: command.target)

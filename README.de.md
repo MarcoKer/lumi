@@ -101,7 +101,9 @@ Was Siri an Lumi weitergegeben hat, steht im Govee-Protokoll in den Einstellunge
   auch stoppen. iOS kann die Befehle ein paar Sekunden später senden. Wird Lumi im App-Umschalter weggewischt, fällt der Timer aus.
 - **Aufwachlicht** (Einstellungen): wird vor der Weckzeit langsam hell, von tiefem Rot über Orange zu hellem Weiß. Schaltest du
   die Lampe selbst, endet es. Gleiche Technik wie beim Timer.
-  Mit „Probelauf“ einmal ausprobieren. Lumi plant bis zu drei Sonnenaufgänge voraus und erneuert den Plan, sobald du die App öffnest.
+  Die Weckzeit kann auch von deinem iPhone-Wecker kommen: „Wie iPhone-Wecker“ wählen und den Kurzbefehl nach der Anleitung
+  in der App einrichten. Mit „Probelauf“ einmal ausprobieren. Lumi plant bis zu drei Sonnenaufgänge voraus und erneuert
+  den Plan, sobald du die App öffnest.
 - **Herz senden** (Herz oben rechts oder „Schick ein Herz mit Lumi“): die gewählte Lampe pulsiert dreimal rosa und
   kehrt dann zu ihrem Licht zurück. Noch ein Herz verlängert das Pulsieren, jeder andere Befehl beendet es sofort.
   Klappt auch von unterwegs.

@@ -114,6 +114,15 @@ private struct WakeUpSection: View {
         Section {
             Toggle("Aufwachlicht", isOn: Binding(get: { alarm.isOn }, set: { on in model.updateWakeUp { $0.isOn = on } }))
             if alarm.isOn {
+                Picker("Weckzeit", selection: Binding(get: { alarm.usesClock }, set: { on in model.updateWakeUp { $0.followsClock = on } })) {
+                    Text("Selbst einstellen").tag(false)
+                    Text("Wie iPhone-Wecker").tag(true)
+                }
+            }
+            if alarm.isOn, alarm.usesClock {
+                LabeledContent("Nächstes Aufwachen", value: alarm.clock == nil ? "Noch nicht verbunden" : alarm.nextWakeText())
+                NavigationLink(alarm.clock == nil ? "iPhone-Wecker verbinden" : "Verbindung mit dem Wecker") { ClockLinkHelp() }
+            } else if alarm.isOn {
                 DatePicker("Hell um", selection: Binding(
                     get: { Calendar.current.date(bySettingHour: alarm.hour, minute: alarm.minute, second: 0, of: .now) ?? .now },
                     set: { date in
@@ -133,6 +142,8 @@ private struct WakeUpSection: View {
                             .accessibilityAddTraits(isOn ? .isSelected : [])
                     }
                 }
+            }
+            if alarm.isOn {
                 Picker("Raum", selection: Binding(
                     get: { model.wakeUpTarget().id },
                     set: { id in model.updateWakeUp { $0.targetID = id } }

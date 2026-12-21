@@ -25,7 +25,8 @@ when the light goes on.
   language model, if the iPhone has one.
 - **Siri, widgets and Control Center.** Switch rooms from the Home Screen, the Lock Screen or by voice.
 - **Wake-up light and sleep timer.** The light changes in many tiny steps, from deep red to bright white in the morning and down
-  to 1 % at night. The steps are handed to iOS in advance and run while the phone is locked. Switching a lamp yourself always wins.
+  to 1 % at night. It can follow the alarms in Apple's Clock app through a shortcut. The steps are handed to iOS in advance and
+  run while the phone is locked. Switching a lamp yourself always wins.
 - **Scenes and Govee effects.** Six built-in moods, your own saved scenes, and the effects your lamps offer.
 - **HomeKit plugs.** Outlets from Apple Home can join a room.
 - **Playful details.** Snow in winter, a Christmas tree in December, a pet of your choice, and a heart button that makes a lamp

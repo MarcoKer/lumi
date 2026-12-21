@@ -11,6 +11,11 @@ struct WakeUpAlarm: Codable, Hashable, Sendable {
     var targetID: String?
     /// So lange vor der Weckzeit beginnt es hell zu werden.
     var minutes = 20
+    /// Zeit und Tage kommen vom iPhone-Wecker statt aus Lumi.
+    var followsClock: Bool?
+    var clock: ClockLink?
+
+    var usesClock: Bool { followsClock == true }
 }
 
 /// Sonnenaufgang nach Plan, der Verlauf selbst steht in `Fade`.
@@ -28,7 +33,13 @@ enum WakeUpScheduler {
 
     /// Beginn der nächsten Sonnenaufgänge, nur in der Zukunft.
     static func upcomingStarts(for alarm: WakeUpAlarm, from now: Date = .now, days: Int = 3, calendar: Calendar = .current) -> [Date] {
-        guard alarm.isOn, !alarm.weekdays.isEmpty else { return [] }
+        guard alarm.isOn else { return [] }
+        let lead = Double(alarm.minutes) * 60
+        if alarm.usesClock {
+            let wakes = alarm.clock?.upcoming(from: now.addingTimeInterval(lead), days: days, calendar: calendar) ?? []
+            return wakes.map { $0.addingTimeInterval(-lead) }
+        }
+        guard !alarm.weekdays.isEmpty else { return [] }
         var starts: [Date] = []
         let today = calendar.startOfDay(for: now)
         for offset in 0...8 where starts.count < days {
@@ -43,8 +54,12 @@ enum WakeUpScheduler {
 
     /// Bringt die bei iOS hinterlegten Befehle auf den Stand der Einstellungen.
     /// Was schon passt, bleibt unangetastet, auch ein Sonnenaufgang, der gerade läuft.
-    static func reschedule(store: HomeStore = .shared, apiKey: String? = nil, now: Date = .now) async {
-        try? await gate.run { await update(store: store, apiKey: apiKey ?? KeychainStore.apiKey(), now: now) }
+    /// - Parameter isForeground: Was im Hintergrund geplant wird, darf iOS beliebig verzögern. Lumi plant es deshalb
+    ///   beim nächsten Öffnen neu.
+    static func reschedule(store: HomeStore = .shared, apiKey: String? = nil, now: Date = .now, isForeground: Bool = true) async {
+        try? await gate.run {
+            await update(store: store, apiKey: apiKey ?? KeychainStore.apiKey(), now: now, isForeground: isForeground)
+        }
     }
 
     /// Probelauf: in 10 Sekunden ein Sonnenaufgang über 2 Minuten.
@@ -103,7 +118,7 @@ enum WakeUpScheduler {
 
     static func openTasks() async -> [URLSessionTask] { await BackgroundUpload.open(in: session) }
 
-    private static func update(store: HomeStore, apiKey: String?, now: Date) async {
+    private static func update(store: HomeStore, apiKey: String?, now: Date, isForeground: Bool) async {
         let alarm = store.loadWakeUp()
         let config = store.loadConfig()
         let duration = Double(alarm.minutes) * 60
@@ -121,8 +136,9 @@ enum WakeUpScheduler {
 
         let planned = Dictionary(grouping: await openTasks(), by: \.fadeLabel)
         var kept: Set<String> = []
+        let unreliable = isForeground ? store.loadBackgroundPlans() : []
         for (label, tasks) in planned {
-            let isComplete = wanted[label].map { $0 <= now || tasks.count == steps.count } ?? false
+            let isComplete = wanted[label].map { $0 <= now || (tasks.count == steps.count && !unreliable.contains(label)) } ?? false
             if isComplete || (label.hasPrefix(trialPrefix) && alarm.isOn) {
                 kept.insert(label)
             } else {
@@ -138,6 +154,7 @@ enum WakeUpScheduler {
         guard let apiKey else { return }
         for (label, start) in wanted where start > now && !kept.contains(label) {
             try? schedule(steps, from: start, label: label, apiKey: apiKey)
+            store.noteBackgroundPlan(label, isUnreliable: !isForeground)
         }
     }
 

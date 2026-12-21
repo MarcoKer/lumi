@@ -33,6 +33,7 @@ enum LiveTimer {
 
 extension Notification.Name {
     static let lumiTimersChanged = Notification.Name("lumiTimersChanged")
+    static let lumiWakeUpChanged = Notification.Name("lumiWakeUpChanged")
 }
 
 /// „Stoppen“ auf dem Sperrbildschirm. Läuft in der App, damit die geplanten Befehle verworfen werden.

@@ -13,7 +13,7 @@ struct LumiApp: App {
         }
         // iOS weckt Lumi nach einem Sonnenaufgang kurz auf, dann werden die nächsten Tage geplant.
         .backgroundTask(.urlSession(WakeUpScheduler.identifier)) {
-            await WakeUpScheduler.reschedule()
+            await WakeUpScheduler.reschedule(isForeground: false)
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
@@ -36,7 +36,7 @@ struct RootView: View {
         .fontDesign(.rounded)
         .overlay(alignment: .bottom) {
             if let notice = model.notice {
-                Label(notice, systemImage: "wifi.exclamationmark")
+                Label(notice, systemImage: model.noticeSymbol)
                     .font(.subheadline)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)

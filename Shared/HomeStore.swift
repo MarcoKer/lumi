@@ -30,6 +30,22 @@ struct HomeStore: Sendable {
     func loadWakeUp() -> WakeUpAlarm { read(wakeUpURL) ?? WakeUpAlarm() }
     func save(_ alarm: WakeUpAlarm) { write(alarm, to: wakeUpURL) }
 
+    // MARK: Im Hintergrund geplant
+
+    private var backgroundPlansURL: URL { directory.appending(path: "background-plans.json") }
+
+    /// Verläufe, die entstanden sind, während Lumi nicht offen war.
+    func loadBackgroundPlans() -> Set<String> { read(backgroundPlansURL) ?? [] }
+
+    func noteBackgroundPlan(_ label: String, isUnreliable: Bool) {
+        Self.lock.withLock {
+            var plans = loadBackgroundPlans()
+            let isChanged = isUnreliable ? plans.insert(label).inserted : plans.remove(label) != nil
+            // Alte Namen sammeln sich sonst an.
+            if isChanged { write(Set(plans.sorted().suffix(20)), to: backgroundPlansURL) }
+        }
+    }
+
     // MARK: Nach dem Einschlafen
 
     private var resumeURL: URL { directory.appending(path: "resume.json") }

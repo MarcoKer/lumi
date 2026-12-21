@@ -18,6 +18,7 @@ final class AppModel {
     private(set) var errorMessage: String?
     /// Kurzer Hinweis unten, der von selbst verschwindet, etwa wenn Lampen offline sind.
     private(set) var notice: String?
+    private(set) var noticeSymbol = "wifi.exclamationmark"
     private var noticeTask: Task<Void, Never>?
     /// Wie viele Birnen gerade lokal im WLAN erreichbar sind.
     private(set) var localBulbs = 0
@@ -41,6 +42,13 @@ final class AppModel {
         wakeUp = store.loadWakeUp()
         WatchSync.shared.start()
         // Der Stopp-Knopf auf dem Sperrbildschirm läuft außerhalb der Oberfläche.
+        NotificationCenter.default.addObserver(forName: .lumiWakeUpChanged, object: nil, queue: .main) { [weak self] message in
+            let text = message.userInfo?["text"] as? String
+            MainActor.assumeIsolated {
+                self?.wakeUp = HomeStore.shared.loadWakeUp()
+                if let text { self?.showNotice(text, symbol: "alarm.fill") }
+            }
+        }
         NotificationCenter.default.addObserver(forName: .lumiTimersChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.timers = HomeStore.shared.loadTimers() }
         }
@@ -154,14 +162,16 @@ final class AppModel {
         store.settleTimers()
         adopt(store.loadStates())
         timers = store.loadTimers()
+        wakeUp = store.loadWakeUp()
         watchTimers()
         LumiShortcuts.updateAppShortcutParameters()
         GoveeLog.note("Lumi-Räume: " + config.rooms.map { "„\($0.name)“ (\(config.lamps(in: $0.id).map(\.name).joined(separator: ", ")))" }.joined(separator: ", "))
         guard isSetUp else { return await WakeUpScheduler.reschedule() }
         await refreshStates(silently: true)
         if Date.now.timeIntervalSince(lastBulbReload) > 600 { await reloadBulbs(silently: true) }
-        await searchIfNeeded()
+        await SleepScheduler.replanFromForeground()
         await WakeUpScheduler.reschedule()
+        await searchIfNeeded()
     }
 
     /// Kurz bevor iOS Lumi anhält: was noch aussteht, gleich erledigen.
@@ -170,7 +180,7 @@ final class AppModel {
         guard let pending = wakeUpTask else { return }
         pending.cancel()
         wakeUpTask = nil
-        finishInBackground { await WakeUpScheduler.reschedule() }
+        finishInBackground { await WakeUpScheduler.reschedule(isForeground: false) }
     }
 
     func refreshStates(silently: Bool = false) async {
@@ -435,7 +445,8 @@ final class AppModel {
         }
     }
 
-    func showNotice(_ message: String) {
+    func showNotice(_ message: String, symbol: String = "wifi.exclamationmark") {
+        noticeSymbol = symbol
         notice = message
         noticeTask?.cancel()
         noticeTask = Task {

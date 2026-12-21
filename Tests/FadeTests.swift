@@ -138,7 +138,13 @@ struct InterruptTests {
         return config
     }
 
-    private func planned(_ bulbID: String) async -> Int { await SleepScheduler.openTasks().filter { $0.fadeBulbID == bulbID }.count }
+    /// iOS meldet einen gerade abgebrochenen Auftrag noch einen Moment lang als laufend.
+    private func settled() async { try? await Task.sleep(for: .milliseconds(200)) }
+
+    private func planned(_ bulbID: String) async -> Int {
+        await settled()
+        return await SleepScheduler.openTasks().filter { $0.fadeBulbID == bulbID }.count
+    }
 
     @Test func switchingOffYourselfStopsTheFadeForThatLamp() async throws {
         let config = setUp(), bedroom = room("Schlafzimmer", in: config)
@@ -177,6 +183,28 @@ struct InterruptTests {
         #expect(await planned("demo-5") + planned("demo-6") == 0)
     }
 
+    /// Im Hintergrund Geplantes darf iOS verzögern, deshalb wird es beim Öffnen der App erneuert.
+    @Test func plansFromBackgroundAreRenewedInForeground() async throws {
+        var config = setUp()
+        config.heartTargetID = room("Schlafzimmer", in: config).id
+        store.save(config)
+        store.save(WakeUpAlarm(isOn: true, followsClock: true, clock: ClockLink(times: ["05:00"], days: ["Täglich"])))
+        func ids() async -> Set<Int> {
+            await settled()
+            return Set(await WakeUpScheduler.openTasks().map(\.taskIdentifier))
+        }
+        await WakeUpScheduler.reschedule(store: store, apiKey: "test", isForeground: false)
+        let background = await ids()
+        #expect(!background.isEmpty && !store.loadBackgroundPlans().isEmpty)
+        await WakeUpScheduler.reschedule(store: store, apiKey: "test")
+        let foreground = await ids()
+        #expect(foreground.count == background.count && foreground.isDisjoint(with: background))
+        await WakeUpScheduler.reschedule(store: store, apiKey: "test")
+        #expect(await ids() == foreground, "Danach bleibt der Plan stehen")
+        store.save(WakeUpAlarm())
+        await WakeUpScheduler.reschedule(store: store, apiKey: "test")
+    }
+
     @Test func switchingDuringSunriseEndsOnlyThatLamp() async throws {
         var config = setUp()
         config.heartTargetID = room("Schlafzimmer", in: config).id
@@ -186,7 +214,10 @@ struct InterruptTests {
         store.save(alarm)
         await WakeUpScheduler.reschedule(store: store, apiKey: "test")
         let start = try #require(WakeUpScheduler.upcomingStarts(for: alarm).first), during = start.addingTimeInterval(300)
-        func count(_ id: String) async -> Int { await WakeUpScheduler.openTasks().filter { $0.fadeBulbID == id }.count }
+        func count(_ id: String) async -> Int {
+            await settled()
+            return await WakeUpScheduler.openTasks().filter { $0.fadeBulbID == id }.count
+        }
         let before = await count("demo-5")
 
         #expect(WakeUpScheduler.bulbIDs(risingAt: during, store: store) == ["demo-5", "demo-6"])

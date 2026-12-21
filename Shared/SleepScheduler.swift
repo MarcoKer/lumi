@@ -18,7 +18,7 @@ enum SleepScheduler {
 
     @discardableResult
     static func start(
-        after duration: TimeInterval, target: LightTarget, store: HomeStore = .shared, apiKey: String? = nil
+        after duration: TimeInterval, target: LightTarget, store: HomeStore = .shared, apiKey: String? = nil, isForeground: Bool = true
     ) async throws -> SleepTimer {
         try await gate.run {
             store.settleTimers()
@@ -27,7 +27,7 @@ enum SleepScheduler {
             let timer = SleepTimer(targetID: target.id, start: start, end: start.addingTimeInterval(duration))
             await discard(target, store: store)
             store.clearResume()
-            guard try await schedule(timer, store: store, apiKey: apiKey) else { throw LightError.alreadyOff }
+            guard try await schedule(timer, store: store, apiKey: apiKey, isForeground: isForeground) else { throw LightError.alreadyOff }
             store.save(store.loadTimers() + [timer])
             await LiveTimer.start(timer, name: config.name(of: target))
             return timer
@@ -47,22 +47,30 @@ enum SleepScheduler {
     }
 
     /// Rechnet den Rest des Verlaufs vom jetzigen Licht aus neu. Ist alles aus, endet der Timer.
-    static func refit(_ bulbIDs: Set<String>, store: HomeStore = .shared, apiKey: String? = nil) async {
+    static func refit(_ bulbIDs: Set<String>, store: HomeStore = .shared, apiKey: String? = nil, isForeground: Bool = true) async {
         try? await gate.run {
             let config = store.loadConfig()
             for timer in store.loadTimers() where timer.end.timeIntervalSinceNow > 5 {
                 guard let target = LightTarget(id: timer.targetID),
                       config.lights(for: target).contains(where: { bulbIDs.contains($0.id) }) else { continue }
                 await cancelTasks(of: target)
-                if try await !schedule(timer, store: store, apiKey: apiKey) { await discard(target, store: store) }
+                if try await !schedule(timer, store: store, apiKey: apiKey, isForeground: isForeground) { await discard(target, store: store) }
             }
             await MainActor.run { NotificationCenter.default.post(name: .lumiTimersChanged, object: nil) }
         }
     }
 
+    /// Beim Öffnen der App: Per Siri gestartete Timer neu planen, damit iOS sie nicht verzögert.
+    static func replanFromForeground(store: HomeStore = .shared) async {
+        let plans = store.loadBackgroundPlans(), config = store.loadConfig()
+        let targets = store.loadTimers().filter { plans.contains($0.targetID) }.compactMap { LightTarget(id: $0.targetID) }
+        guard !targets.isEmpty else { return }
+        await refit(Set(targets.flatMap(config.lights(for:)).map(\.id)), store: store)
+    }
+
     /// Übergibt den Verlauf bis zum Ende des Timers an iOS.
     /// - Returns: `false`, wenn dort nichts an ist.
-    private static func schedule(_ timer: SleepTimer, store: HomeStore, apiKey: String?) async throws -> Bool {
+    private static func schedule(_ timer: SleepTimer, store: HomeStore, apiKey: String?, isForeground: Bool) async throws -> Bool {
         guard let target = LightTarget(id: timer.targetID) else { return false }
         let config = store.loadConfig(), states = store.loadStates(), start = Date.now
         let bulbs = config.lights(for: target)
@@ -78,6 +86,7 @@ enum SleepScheduler {
             steps, client: GoveeClient(apiKey: key), session: session,
             folder: URL.cachesDirectory.appending(path: "sleep-timer"), from: start, label: target.id
         )
+        store.noteBackgroundPlan(target.id, isUnreliable: !isForeground)
         return true
     }
 

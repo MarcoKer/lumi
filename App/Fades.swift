@@ -5,6 +5,9 @@ import UIKit
 /// Govee-Lampen gehen durch jeden Helligkeitsbefehl wieder an. Ohne das hier holte der nächste Schritt
 /// eine gerade ausgeschaltete Lampe zurück.
 enum Fades {
+    /// Nur was bei offener App geplant wird, schickt iOS pünktlich ab.
+    @MainActor static func isAppOpen() -> Bool { UIApplication.shared.applicationState != .background }
+
     /// Hält laufende Verläufe für diese Birnen sofort an.
     static func interrupt(_ bulbIDs: Set<String>, store: HomeStore = .shared) async -> Bool {
         // Meist läuft keiner. Das zeigt schon der Speicher, ohne iOS nach hunderten Aufträgen zu fragen.
@@ -27,7 +30,7 @@ enum Fades {
         let fading = store.loadTimers().compactMap { LightTarget(id: $0.targetID) }.flatMap(config.lights(for:))
         let others = fading.filter { bulb in !off.contains { $0.id == bulb.id } }
         if !others.isEmpty { _ = try? await controller.refreshStates(of: others) }
-        await SleepScheduler.refit(bulbIDs, store: store)
+        await SleepScheduler.refit(bulbIDs, store: store, isForeground: await isAppOpen())
 
         guard !off.isEmpty else { return }
         // Ein Schritt, der schon unterwegs war, kann die Lampe noch einmal eingeschaltet haben.
