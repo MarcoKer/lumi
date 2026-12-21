@@ -251,7 +251,11 @@ struct LightController: Sendable {
         }
         let plan = try LightPlanner.plan(action, target: target, config: config, states: states)
         guard !plan.steps.isEmpty else { throw LightError.unsupported }
-        try await execute(plan)
+        do {
+            try await execute(plan)
+        } catch LightError.offline(let names) where names.count < plan.steps.count {
+            // Der Rest hat geschaltet. Siri soll nicht bei jedem Satz dieselben Offline-Lampen aufzählen.
+        }
 
         let name = config.name(of: target)
         let verb = config.resolve(target) == .all ? "sind" : "ist"

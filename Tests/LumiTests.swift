@@ -290,6 +290,17 @@ struct OfflineTests {
         #expect(message.hasPrefix("„Nachttisch links“ und „Nachttisch rechts“ sind offline."))
     }
 
+    /// Sonst liest Siri bei jedem „Licht aus“ dieselben Offline-Lampen vor.
+    @Test func answerIgnoresSingleOfflineBulbs() async throws {
+        store.save(DemoBackend.config())
+        let controller = LightController(store: store, backend: OfflineBackend(offline: ["demo-7"]))
+        #expect(try await controller.run(.off, on: .all) == "Alle Lampen sind jetzt aus.")
+        #expect(store.loadStates()["demo-1"]?.isOn == false && store.loadStates()["demo-7"]?.isOnline == false)
+        await #expect(throws: LightError.offline(["Küchenlampe"])) {
+            try await controller.run(.on, on: room("Küche", in: store.loadConfig()))
+        }
+    }
+
     @Test func staleOnStateOfOfflineBulbDoesNotCount() {
         let config = DemoBackend.config()
         let lamp = config.lamps.first { $0.name == "Küchenlampe" }!

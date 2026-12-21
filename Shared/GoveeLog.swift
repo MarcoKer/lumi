@@ -33,6 +33,9 @@ enum GoveeLog {
         return "\(Date.now.formatted(.iso8601)) \(source)"
     }
 
+    /// Wartet, bis alles geschrieben ist. iOS hält die App nach einem Siri-Befehl sofort wieder an.
+    static func flush() { queue.sync {} }
+
     static func read() -> String {
         queue.sync { (try? String(contentsOf: url, encoding: .utf8)) ?? "" }
     }

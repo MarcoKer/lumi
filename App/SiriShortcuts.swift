@@ -1,4 +1,5 @@
 import AppIntents
+import UIKit
 import WidgetKit
 
 /// Siri erlaubt pro Satz nur eine Variable. Deshalb ist „Wohnzimmer rot“ ein einziger Wert aus Raum und Aktion.
@@ -194,6 +195,20 @@ enum SiriRunner {
     /// Versteht einen frei gesprochenen Satz und führt ihn aus.
     /// - Returns: Antwort für Siri, `nil` wenn der Satz nichts mit Licht zu tun hat.
     static func answer(_ sentence: String) async throws -> String? {
+        try await finishing { try await understandAndRun(sentence) }
+    }
+
+    /// Läuft zu Ende, auch wenn Siri vorher geschlossen wird. Sonst bliebe ein Teil der Lampen an.
+    private static func finishing<Value: Sendable>(_ work: @Sendable () async throws -> Value) async throws -> Value {
+        let id = await MainActor.run { UIApplication.shared.beginBackgroundTask() }
+        defer {
+            GoveeLog.flush()
+            Task { @MainActor in UIApplication.shared.endBackgroundTask(id) }
+        }
+        return try await work()
+    }
+
+    private static func understandAndRun(_ sentence: String) async throws -> String? {
         let config = HomeStore.shared.loadConfig()
         var meaning = CommandParser(config: config).understand(sentence)
         if meaning == nil { meaning = await WishInterpreter.interpret(sentence, config: config).map(CommandParser.Meaning.commands) }
@@ -203,13 +218,17 @@ enum SiriRunner {
         case .status(let target): return try await LightController.current().status(of: target)
         case .commands(let commands):
             var answers: [String] = []
-            for command in commands { answers.append(try await run(command)) }
+            for command in commands { answers.append(try await execute(command)) }
             // Bei vielen Räumen nicht alles einzeln vorlesen.
             return answers.count > 3 ? "Erledigt." : answers.joined(separator: " ")
         }
     }
 
     static func run(_ command: CommandParser.Result) async throws -> String {
+        try await finishing { try await execute(command) }
+    }
+
+    private static func execute(_ command: CommandParser.Result) async throws -> String {
         defer { WidgetCenter.shared.reloadAllTimelines() }
         do {
             if let minutes = command.delayMinutes {

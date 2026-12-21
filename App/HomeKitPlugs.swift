@@ -35,6 +35,7 @@ final class HomeKitPlugs: NSObject, HMHomeManagerDelegate {
     /// Entsteht erst, wenn eine Steckdose gebraucht wird, weil iOS dann um Erlaubnis fragt.
     private var manager: HMHomeManager?
     private var isLoaded = false
+    private var hasNotedRooms = false
 
     nonisolated func homeManagerDidUpdateHomes(_ manager: HMHomeManager) {
         Task { @MainActor in isLoaded = true }
@@ -95,10 +96,21 @@ final class HomeKitPlugs: NSObject, HMHomeManagerDelegate {
             try await Task.sleep(for: .milliseconds(50))
         }
         try checkAccess(manager)
+        noteRooms(of: manager)
         return manager.homes.flatMap(\.accessories).flatMap { accessory in
             accessory.services.filter(\.isSwitchable).compactMap { service in
                 service.characteristics.first { $0.characteristicType == HMCharacteristicTypePowerState }.map { (accessory, service, $0) }
             }
+        }
+    }
+
+    /// Einmal pro Start: Kennt Apple Home einen Raum auch, nimmt Siri Sätze mit diesem Namen oft selbst an.
+    private func noteRooms(of manager: HMHomeManager) {
+        guard !hasNotedRooms else { return }
+        hasNotedRooms = true
+        for home in manager.homes {
+            let rooms = home.rooms.map { room in "\(room.name) (\(room.accessories.map(\.name).joined(separator: ", ")))" }
+            GoveeLog.note("Apple Home „\(home.name)“: Räume \(rooms.joined(separator: ", ")), ohne Raum: \(home.roomForEntireHome().accessories.map(\.name).joined(separator: ", "))")
         }
     }
 

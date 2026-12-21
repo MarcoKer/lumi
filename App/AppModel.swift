@@ -154,6 +154,7 @@ final class AppModel {
         timers = store.loadTimers()
         watchTimers()
         LumiShortcuts.updateAppShortcutParameters()
+        GoveeLog.note("Lumi-Räume: " + config.rooms.map { "„\($0.name)“ (\(config.lamps(in: $0.id).map(\.name).joined(separator: ", ")))" }.joined(separator: ", "))
         guard isSetUp else { return await WakeUpScheduler.reschedule() }
         await refreshStates(silently: true)
         if Date.now.timeIntervalSince(lastBulbReload) > 600 { await reloadBulbs(silently: true) }

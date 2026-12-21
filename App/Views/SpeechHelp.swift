@@ -46,7 +46,7 @@ struct SpeechHelp: View {
             } header: {
                 Text("Ohne „Licht“ und „Lumi“: Apple Home")
             } footer: {
-                Text("Geht mit Lampen, die Matter können. Lumi steuert sie danach weiter wie bisher.")
+                Text("Geht mit Lampen, die Matter können. Lumi steuert sie danach weiter wie bisher.\n\nHeißt ein Raum in Apple Home genauso wie in Lumi, nimmt Siri Sätze mit diesem Raum selbst an und sagt, dass dort kein Licht ist. Füge die Lampe dort hinzu oder lösche den Raum in der Home-App, wenn er leer ist.")
             }
 
             Section {
