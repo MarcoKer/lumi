@@ -200,8 +200,7 @@ struct SpeechTests {
     }
 
     @Test func commandIDsSurviveAndOldOnesStillWork() throws {
-        let levels = LevelCommandEntity.all(in: config).map(\.command), power = PowerCommandEntity.all(in: config).map(\.command)
-        for entity in LightCommandEntity.all(in: config) + levels + power {
+        for entity in LightCommandEntity.all(in: config) {
             let copy = try #require(LightCommandEntity(id: entity.id, config: config))
             #expect(copy.id == entity.id && copy.title == entity.title && copy.commands == entity.commands)
         }
@@ -249,14 +248,14 @@ struct SpeechTests {
         }
         #expect(!titles.contains("Office an"))
 
-        let levels = Set(LevelCommandEntity.all(in: config).map(\.command.title)), power = Set(PowerCommandEntity.all(in: config).map(\.command.title))
         for place in ["im Wohnzimmer ", "im Schlafzimmer ", "im Büro ", ""] {
-            for wish in ["auf 10 Prozent", "auf 30 Prozent", "auf 100 Prozent", "um 5 Prozent höher", "um 5 Prozent niedriger", "um 30 Prozent dunkler"] {
-                #expect(levels.contains(place + wish), "\(place)\(wish) fehlt")
+            for wish in ["auf 10 Prozent", "auf 30 Prozent", "auf 100 Prozent", "um 5 Prozent höher", "um 5 Prozent niedriger", "um 20 Prozent niedriger"] {
+                #expect(titles.contains(place + wish), "\(place)\(wish) fehlt")
             }
-            for wish in ["an", "aus", "ein"] { #expect(power.contains(place + wish), "\(place)\(wish) fehlt") }
         }
-        #expect(power.contains("überall aus"))
+        // „Im Wohnzimmer dunkler“ darf nur einen Satz treffen, sonst fragt Siri nach.
+        #expect(!titles.contains { $0.contains("Prozent dunkler") || $0.contains("Prozent heller") })
+        #expect(titles.filter { $0 == "im Wohnzimmer dunkler" }.count == 1)
     }
 
     /// iOS lernt höchstens 1000 Sätze: Muster mal Befehle, dazu die Raummuster und feste Sätze.
@@ -264,9 +263,7 @@ struct SpeechTests {
         var config = config
         for index in 0..<8 { config.rooms.append(Room(name: "Zimmer \(index)")) }
         let commands = LightCommandEntity.all(in: config)
-        let levels = LevelCommandEntity.all(in: config), power = PowerCommandEntity.all(in: config)
-        #expect(commands.count * 3 + levels.count * 2 + power.count + (config.rooms.count + 1) * 3 + 20 <= 1000)
-        #expect(Set(levels.map(\.id)).count == levels.count && Set(power.map(\.id)).count == power.count)
+        #expect(commands.count * 3 + (config.rooms.count + 1) * 3 + 20 <= 1000)
         for room in config.rooms {
             for wish in ["an", "aus", "dimmen", "wärmer"] { #expect(commands.contains { $0.title == "\(room.spokenPlace) \(wish)" }) }
         }

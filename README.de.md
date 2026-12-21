@@ -63,12 +63,12 @@ ab, dafür die Datei einfach noch mal schicken.
 | „Mach das Licht im Wohnzimmer rot“, „Licht Wohnzimmer aus“ | nur dieser Raum |
 | „Dimm das Licht im Schlafzimmer“ | deutlich dunkler |
 | „Mach das Licht im Wohnzimmer auf 30 Prozent“ | feste Helligkeit in Zehnerschritten, andere Werte über „Frag Lumi“ |
-| „Mach das Licht im Wohnzimmer um 5 Prozent höher“, „… niedriger“ | 5, 10, 20 oder 30 Prozent, andere Werte über „Frag Lumi“ |
+| „Mach das Licht im Wohnzimmer um 5 Prozent höher“, „… niedriger“ | 5, 10 oder 20 Prozent, andere Werte über „Frag Lumi“ |
 | „Mach das Licht im Wohnzimmer bläulicher“, „… kräftiger“ | verschiebt die Farbe, auch „weniger rot“ oder „blasser“ |
 | „Mach das Licht im Wohnzimmer gemütlich“ | sehr warmes, gedimmtes Licht |
 | „Licht im Wohnzimmer dimmen“, „Mach das Licht im Wohnzimmer an und wärmer“ | andere Reihenfolge, auch verkettet |
 | „Lumi Wohnzimmer dimmen“ | dasselbe mit dem App-Namen |
-| „Mach Lumi Filmabend“, „Lumi Schlafzimmer Nachtlicht“ | Szene, auch eigene per Namen |
+| „Lumi Filmabend“, „Lumi Schlafzimmer Nachtlicht“ | Szene, auch eigene per Namen |
 | „Gute Nacht Lumi“ | alles aus |
 | „Schick ein Herz mit Lumi“ | Lampe pulsiert rosa |
 | „Frag Lumi“, dann „Wohnzimmer in 20 Minuten aus“ | Einschlaf-Timer |
