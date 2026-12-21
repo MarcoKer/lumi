@@ -18,7 +18,7 @@ final class WatchSync: NSObject, WCSessionDelegate, @unchecked Sendable {
         let session = WCSession.default
         // `isWatchAppInstalled` meldet manchmal fälschlich nein, iOS lehnt das Senden dann selbst ab.
         guard session.activationState == .activated, session.isPaired else { return }
-        let payload = WatchPayload(config: store.loadConfig(), apiKey: KeychainStore.apiKey(), states: store.loadStates())
+        let payload = WatchPayload(config: store.loadConfig().withoutPlugs(), apiKey: KeychainStore.apiKey(), states: store.loadStates())
         do {
             try session.updateApplicationContext(payload.context)
             log.info("An die Uhr gesendet: \(payload.config.lamps.count) Lampen")

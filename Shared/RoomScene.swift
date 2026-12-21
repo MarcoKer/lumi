@@ -95,6 +95,21 @@ struct BulbBuddy: View {
     }
 }
 
+/// Steckdose mit Gesicht: Die beiden Löcher sind die Augen. Aus schläft sie.
+struct PlugBuddy: View {
+    let isOn: Bool
+
+    var body: some View {
+        Canvas { context, size in
+            var painter = ScenePainter(context: context, lit: isOn ? 1 : 0, rgb: 0xFFD9A0, time: 1)
+            painter.c.scaleBy(x: size.width / 44, y: size.height / 44)
+            painter.socket(22, 22)
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .accessibilityHidden(true)
+    }
+}
+
 // MARK: - Zeichnen
 
 private struct ScenePainter {
@@ -706,6 +721,23 @@ private struct ScenePainter {
         c.fill(box(x - r * 0.34, y + r * 1.5, r * 0.68, 3.4, 1.7), with: .color(Color(rgb: 0x5F5A78)))
         c.fill(oval(x - r * 0.42, y - r * 0.5, r * 0.2, r * 0.13), with: .color(.white.opacity(0.35 + 0.5 * lit)))
         face(x, y, seed: 0, spread: 6.2)
+    }
+
+    func socket(_ x: CGFloat, _ y: CGFloat) {
+        c.fill(box(x - 20, y - 20, 40, 40, 11), with: .color(Color(rgb: ColorMath.mix(0x8E8BAE, 0xFFFFFF, lit))))
+        c.fill(oval(x, y, 15, 15), with: .color(Color(rgb: ColorMath.mix(0x77728F, 0xFFE9C9, lit))))
+        let dark = GraphicsContext.Shading.color(Color(rgb: 0x2E2A44))
+        let stroke = StrokeStyle(lineWidth: 1.8, lineCap: .round)
+        for side in [-1.0, 1.0] {
+            if isAwake {
+                c.fill(oval(x + side * 6, y - 1, 2.4, 2.4), with: dark)
+                c.fill(oval(x + side * 6 + 0.8, y - 1.8, 0.8, 0.8), with: .color(.white))
+                c.fill(oval(x + side * 9, y + 4.5, 2, 1.3), with: .color(Color(rgb: 0xFF8FA8).opacity(0.7)))
+            } else {
+                c.stroke(curve(x + side * 6 - 2.6, y - 1, x + side * 6 + 2.6, y - 1, x + side * 6, y + 2), with: dark, style: stroke)
+            }
+        }
+        c.stroke(curve(x - 3.4, y + 5, x + 3.4, y + 5, x, y + (isAwake ? 9 : 6.6)), with: dark, style: stroke)
     }
 
     // MARK: Kleinigkeiten

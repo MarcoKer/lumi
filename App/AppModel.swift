@@ -95,7 +95,7 @@ final class AppModel {
                 return
             }
             lastBulbReload = .now
-            if bulbs != config.bulbs { update { $0.merge(bulbs: bulbs) } }
+            if bulbs != config.lights { update { $0.merge(bulbs: bulbs) } }
             if !silently { await refreshStates() }
         } catch {
             if !silently { show(error) }
@@ -172,7 +172,9 @@ final class AppModel {
 
     func refreshStates(silently: Bool = false) async {
         do {
-            adopt(try await currentController().refreshStates(of: config.bulbs))
+            let controller = try currentController()
+            refreshPlugs(with: controller)
+            adopt(try await controller.refreshStates(of: config.lights))
             countLocalBulbs()
             WatchSync.shared.push()
             reloadWidgets()
@@ -181,15 +183,30 @@ final class AppModel {
         }
     }
 
+    /// Getrennt von den Lampen, damit sie nicht auf Apple Home warten.
+    private func refreshPlugs(with controller: LightController) {
+        let plugs = config.plugs
+        guard !plugs.isEmpty else { return }
+        Task { if let fresh = try? await controller.refreshStates(of: plugs) { adopt(fresh) } }
+    }
+
+    func add(_ plug: HomeKitPlugs.Plug) {
+        let room = config.rooms.first { $0.name.localizedCaseInsensitiveCompare(plug.roomName ?? "") == .orderedSame }
+        update { $0.add(plug: plug.bulb, to: room?.id) }
+        if let controller = try? currentController() { refreshPlugs(with: controller) }
+    }
+
     /// Übernimmt gespeicherte Zustände. Was seitdem getippt wurde, ist neuer und bleibt stehen.
     private func adopt(_ fresh: [String: BulbState]) {
         states.merge(fresh) { $1.updatedAt >= $0.updatedAt ? $1 : $0 }
     }
 
     /// Zeigt das Ergebnis sofort an und holt bei einem Fehler den letzten echten Zustand zurück.
-    func perform(_ action: LightAction, on target: LightTarget) {
+    /// - Parameter onlyLights: Der Einschlaf-Timer lässt Steckdosen in Ruhe, weil er das bei geschlossener App auch muss.
+    func perform(_ action: LightAction, on target: LightTarget, onlyLights: Bool = false) {
         do {
-            let plan = try LightPlanner.plan(action, target: target, config: config, states: states)
+            var plan = try LightPlanner.plan(action, target: target, config: config, states: states)
+            if onlyLights { plan.steps.removeAll { $0.bulb.isPlug } }
             guard !plan.steps.isEmpty else { return show("Das können diese Birnen nicht.") }
             // Vor dem `Task` einreihen, damit schnelles Tippen in der richtigen Reihenfolge ankommt.
             let delivery = try currentController().submit(plan)
@@ -337,7 +354,7 @@ final class AppModel {
             guard !Task.isCancelled else { return }
             timers.removeAll { $0.id == next.id }
             await LiveTimer.end(targetID: next.targetID)
-            if let target = LightTarget(id: next.targetID), summary(of: target).isOn { perform(.off, on: target) }
+            if let target = LightTarget(id: next.targetID), summary(of: target).isOn { perform(.off, on: target, onlyLights: true) }
             watchTimers()
         }
     }
@@ -352,12 +369,12 @@ final class AppModel {
 
     /// Sucht nur, wenn eine Lampe im WLAN fehlt, und nicht bei jedem Öffnen.
     private func searchIfNeeded() async {
-        guard !config.isDemo, localBulbs < config.bulbs.count, Date.now.timeIntervalSince(lastSearch) > 300 else { return }
+        guard !config.isDemo, localBulbs < config.lights.count, Date.now.timeIntervalSince(lastSearch) > 300 else { return }
         await discoverLocal()
     }
 
     private func countLocalBulbs() {
-        let count = config.bulbs.filter(GoveeLAN.shared.canReach).count
+        let count = config.lights.filter(GoveeLAN.shared.canReach).count
         if localBulbs != count { localBulbs = count }
     }
 
@@ -386,7 +403,7 @@ final class AppModel {
     private func show(_ error: Error) {
         if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
         switch error as? LightError {
-        case .offline, .unreachable: showNotice(error.localizedDescription)
+        case .offline, .unreachable, .homeKit: showNotice(error.localizedDescription)
         default: show(error.localizedDescription)
         }
     }

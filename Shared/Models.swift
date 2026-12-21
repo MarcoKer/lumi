@@ -1,6 +1,6 @@
 import Foundation
 
-/// Eine einzelne Govee-Glühbirne, so wie sie die Cloud meldet.
+/// Eine einzelne Govee-Glühbirne, so wie sie die Cloud meldet, oder eine Steckdose aus Apple Home.
 struct Bulb: Codable, Hashable, Identifiable, Sendable {
     var id: String
     var sku: String
@@ -11,6 +11,18 @@ struct Bulb: Codable, Hashable, Identifiable, Sendable {
     var kelvinMax: Int? = 6500
 
     var supportsKelvin: Bool { kelvinMin != nil && kelvinMax != nil }
+
+    private static let plugPrefix = "homekit:"
+
+    /// Steckdosen kennen nur an und aus.
+    var isPlug: Bool { id.hasPrefix(Self.plugPrefix) }
+
+    static func plug(id: String, name: String) -> Bulb {
+        Bulb(id: plugPrefix + id, sku: "HomeKit", name: name, supportsBrightness: false, supportsColor: false, kelvinMin: nil, kelvinMax: nil)
+    }
+
+    /// Kennung in Apple Home.
+    var homeKitID: String { String(id.dropFirst(Self.plugPrefix.count)) }
 
     func clampKelvin(_ value: Int) -> Int {
         min(max(value, kelvinMin ?? 2700), kelvinMax ?? 6500)
@@ -23,6 +35,8 @@ struct Lamp: Codable, Hashable, Identifiable, Sendable {
     var name: String
     var bulbIDs: [String]
     var roomID: UUID?
+    /// `false`, wenn „Raum aus“ und „Alles aus“ dieses Gerät in Ruhe lassen. Standard bei Steckdosen.
+    var joinsRoom: Bool?
 }
 
 struct Room: Codable, Hashable, Identifiable, Sendable {
@@ -122,12 +136,26 @@ struct HomeConfig: Codable, Hashable, Sendable {
         return .all
     }
 
+    /// Lampen ohne Steckdosen.
+    var lights: [Bulb] { bulbs.filter { !$0.isPlug } }
+    var plugs: [Bulb] { bulbs.filter(\.isPlug) }
+
+    func isPlug(_ lamp: Lamp) -> Bool { lamp.bulbIDs.contains { id in plugs.contains { $0.id == id } } }
+
+    /// Was gemeinsam schaltet. Steckdosen sind nur dabei, wenn das so eingestellt ist.
     func lamps(for target: LightTarget) -> [Lamp] {
         switch resolve(target) {
-        case .automatic, .all: lamps
-        case .room(let id): lamps(in: id)
-        case .lamp(let id): lamps.filter { $0.id == id }
+        case .automatic, .all: return lamps.filter { $0.joinsRoom != false }
+        case .room(let id):
+            let all = lamps(in: id), joined = all.filter { $0.joinsRoom != false }
+            return joined.isEmpty ? all : joined
+        case .lamp(let id): return lamps.filter { $0.id == id }
         }
+    }
+
+    /// Birnen im Ziel, ohne Steckdosen: für alles, was leuchten, dimmen oder pulsieren soll.
+    func lights(for target: LightTarget) -> [Bulb] {
+        lamps(for: target).flatMap(bulbs).filter { !$0.isPlug }
     }
 
     /// Effekte, die mindestens eine Birne im Ziel beherrscht.
@@ -153,7 +181,9 @@ struct HomeConfig: Codable, Hashable, Sendable {
     }
 
     /// Übernimmt die aktuelle Birnenliste. Neue Birnen werden eine eigene Lampe, verschwundene fliegen raus.
+    /// Steckdosen stehen nicht bei Govee und bleiben erhalten.
     mutating func merge(bulbs fresh: [Bulb]) {
+        let fresh = fresh + plugs.filter { plug in !fresh.contains { $0.id == plug.id } }
         bulbs = fresh
         let known = Set(fresh.map(\.id))
         for index in lamps.indices { lamps[index].bulbIDs.removeAll { !known.contains($0) } }
@@ -176,6 +206,26 @@ struct HomeConfig: Codable, Hashable, Sendable {
             lamps[index].bulbIDs.removeAll { taken.contains($0) }
         }
         merge(bulbs: bulbs)
+    }
+
+    mutating func add(plug: Bulb, to roomID: UUID?) {
+        guard !bulbs.contains(where: { $0.id == plug.id }) else { return }
+        bulbs.append(plug)
+        lamps.append(Lamp(name: plug.name, bulbIDs: [plug.id], roomID: roomID, joinsRoom: false))
+    }
+
+    mutating func removePlug(_ lamp: Lamp) {
+        bulbs.removeAll { $0.isPlug && lamp.bulbIDs.contains($0.id) }
+        merge(bulbs: bulbs)
+    }
+
+    /// Fürs Widget und die Uhr: Apple lässt HomeKit dort nicht zu.
+    func withoutPlugs() -> HomeConfig {
+        guard !plugs.isEmpty else { return self }
+        var copy = self
+        copy.bulbs = lights
+        copy.merge(bulbs: copy.bulbs)
+        return copy
     }
 
     mutating func delete(roomID: UUID) {
@@ -226,10 +276,12 @@ struct LightSummary: Hashable, Sendable {
         let litStates = lit.flatMap(\.bulbIDs).compactMap { states[$0] }.filter { shines($0) }
         let levels = litStates.compactMap(\.brightness)
         if !levels.isEmpty { brightness = levels.reduce(0, +) / levels.count }
-        kelvin = litStates.first?.kelvin
-        rgb = kelvin == nil ? litStates.first?.rgb : nil
-        effect = litStates.first?.effect
-        if let first = litStates.first { displayRGB = first.displayRGB }
+        // Steckdosen haben keine Helligkeit und bestimmen die Farbe nur, wenn sonst nichts leuchtet.
+        let first = litStates.first { $0.brightness != nil } ?? litStates.first
+        kelvin = first?.kelvin
+        rgb = kelvin == nil ? first?.rgb : nil
+        effect = first?.effect
+        if let first { displayRGB = first.displayRGB }
         offlineBulbs = lamps.flatMap(\.bulbIDs).filter { states[$0]?.isOnline == false }.count
     }
 }

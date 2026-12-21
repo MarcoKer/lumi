@@ -15,42 +15,11 @@ struct LightDetailView: View {
             VStack(spacing: 18) {
                 hero(summary, style: style)
 
-                HStack(spacing: 24) {
-                    BrightnessSlider(
-                        target: target, axis: .vertical,
-                        track: .primary.opacity(0.08), fill: AnyShapeStyle(style.gradient)
-                    )
-                    .frame(width: 92)
-                    .overlay(alignment: .bottom) {
-                        Image(systemName: "sun.max.fill")
-                            .font(.title2)
-                            .foregroundStyle(summary.isOn ? style.foreground : .secondary)
-                            .padding(.bottom, 18)
-                            .allowsHitTesting(false)
-                    }
-                    ColorWheel(target: target)
+                if let plug {
+                    PlugOptions(lamp: plug)
+                } else {
+                    lightControls(summary, style: style)
                 }
-                .frame(height: 240)
-
-                KelvinSlider(target: target)
-
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 5), spacing: 14) {
-                    ForEach(Self.swatches, id: \.self) { action in
-                        Button { model.perform(action, on: target) } label: {
-                            Circle()
-                                .fill(LightStyle(rgb: action.previewRGB).gradient)
-                                .strokeBorder(.primary.opacity(0.08))
-                                .frame(width: 50, height: 50)
-                        }
-                        .buttonStyle(.squish)
-                        .accessibilityLabel(action.title)
-                    }
-                }
-
-                SectionTitle("Szenen")
-                SceneRow(target: target)
-
-                effects(active: summary.effect)
 
                 if case .room(let roomID) = target {
                     SectionTitle("Lampen")
@@ -64,9 +33,55 @@ struct LightDetailView: View {
         .navigationTitle(model.config.name(of: target))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { TimerMenu(target: target) }
+            if plug == nil { ToolbarItem(placement: .topBarTrailing) { TimerMenu(target: target) } }
         }
-        .task { await model.loadEffects(for: target) }
+        .task { if plug == nil { await model.loadEffects(for: target) } }
+    }
+
+    /// Die Steckdose, wenn das Ziel eine ist.
+    private var plug: Lamp? {
+        guard case .lamp(let id) = target, let lamp = model.config.lamp(id), model.config.isPlug(lamp) else { return nil }
+        return lamp
+    }
+
+    @ViewBuilder
+    private func lightControls(_ summary: LightSummary, style: LightStyle) -> some View {
+        HStack(spacing: 24) {
+            BrightnessSlider(
+                target: target, axis: .vertical,
+                track: .primary.opacity(0.08), fill: AnyShapeStyle(style.gradient)
+            )
+            .frame(width: 92)
+            .overlay(alignment: .bottom) {
+                Image(systemName: "sun.max.fill")
+                    .font(.title2)
+                    .foregroundStyle(summary.isOn ? style.foreground : .secondary)
+                    .padding(.bottom, 18)
+                    .allowsHitTesting(false)
+            }
+            ColorWheel(target: target)
+        }
+        .frame(height: 240)
+
+        KelvinSlider(target: target)
+
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 5), spacing: 14) {
+            ForEach(Self.swatches, id: \.self) { action in
+                Button { model.perform(action, on: target) } label: {
+                    Circle()
+                        .fill(LightStyle(rgb: action.previewRGB).gradient)
+                        .strokeBorder(.primary.opacity(0.08))
+                        .frame(width: 50, height: 50)
+                }
+                .buttonStyle(.squish)
+                .accessibilityLabel(action.title)
+            }
+        }
+
+        SectionTitle("Szenen")
+        SceneRow(target: target)
+
+        effects(active: summary.effect)
     }
 
     @ViewBuilder
@@ -81,7 +96,13 @@ struct LightDetailView: View {
                 .onTapGesture { pokedAt = .now }
                 .sensoryFeedback(.impact(flexibility: .soft), trigger: pokedAt)
             } else {
-                BulbBuddy(isOn: summary.isOn, rgb: summary.displayRGB)
+                Group {
+                    if plug == nil {
+                        BulbBuddy(isOn: summary.isOn, rgb: summary.displayRGB)
+                    } else {
+                        PlugBuddy(isOn: summary.isOn)
+                    }
+                }
                     .frame(height: 120)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 24)

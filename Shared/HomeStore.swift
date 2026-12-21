@@ -33,7 +33,13 @@ struct HomeStore: Sendable {
     func loadTimers() -> [SleepTimer] { (read(timersURL) ?? []).filter { $0.end > .now } }
     func save(_ timers: [SleepTimer]) { write(timers, to: timersURL) }
 
-    func loadConfig() -> HomeConfig { read(configURL) ?? HomeConfig() }
+    func loadConfig() -> HomeConfig {
+        let config: HomeConfig = read(configURL) ?? HomeConfig()
+        return Self.isWidget ? config.withoutPlugs() : config
+    }
+
+    private static let isWidget = Bundle.main.bundlePath.hasSuffix(".appex")
+
     func save(_ config: HomeConfig) { write(config, to: configURL) }
     func loadStates() -> [String: BulbState] { read(statesURL) ?? [:] }
 

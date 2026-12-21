@@ -34,6 +34,16 @@ Mit dem Apple Developer Program (kostenpflichtig) hält sie ein Jahr und lässt 
    Einstellungen > Govee auf „Schnell im WLAN“ tippen. Lumi spricht diese Lampen direkt im WLAN an, sie folgen auch
    beim Ziehen am Regler. Alle anderen und alles von unterwegs läuft über die Govee-Cloud, das dauert etwas länger.
 
+## Steckdosen aus Apple Home
+
+Steckdosen mit HomeKit (zum Beispiel Refoss oder Meross MSS210) kommen über Apple Home in die App: Einstellungen > Lampen >
+„Steckdose aus Apple Home“. Sie müssen vorher in der Home-App von Apple eingerichtet sein. Lumi bekommt sie nur mit eurer Erlaubnis.
+
+- „Mit dem Raum schalten“ ist anfangs aus. Erst eingeschaltet geht sie bei „Raum aus“ und „Alles aus“ mit aus.
+- Einschlaf-Timer, Aufwachlicht und Herz lassen Steckdosen immer in Ruhe.
+- Im Widget und auf der Uhr fehlen sie, iOS lässt HomeKit im Widget nicht zu. Dafür gibt es das Widget der Home-App.
+- Auf dem zweiten iPhone klappt es, wenn die Person in Apple Home zum selben Zuhause eingeladen ist.
+
 ## 4. Zweites iPhone
 
 App wie in Schritt 2 installieren. Dann auf dem ersten iPhone Einstellungen > „Einrichtung weitergeben“ und die Datei
@@ -106,4 +116,5 @@ Das Xcode-Projekt entsteht aus `project.yml` (`xcodegen`). `Shared` enthält Gov
 Widget und Siri, `App` die Oberfläche, `Widgets` die Widgets, `Watch` die Uhr-App, `Tests` die Tests.
 
 Alle Befehle laufen durch `LightQueue`: pro Birne ist immer nur einer unterwegs, und der neueste gewinnt. `GoveeLAN` ist der
-schnelle Weg im WLAN, `GoveeClient` die Cloud. Aufwachlicht und Einschlaf-Timer übergeben ihre Befehle vorab an iOS.
+schnelle Weg im WLAN, `GoveeClient` die Cloud,
+`HomeKitPlugs` die Steckdosen aus Apple Home. Aufwachlicht und Einschlaf-Timer übergeben ihre Befehle vorab an iOS.

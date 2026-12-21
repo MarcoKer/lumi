@@ -51,7 +51,7 @@ enum SleepScheduler {
     private static func plan(after duration: TimeInterval, target: LightTarget, store: HomeStore) async throws -> SleepTimer {
         let config = store.loadConfig()
         let target = config.resolve(target)
-        let bulbs = config.lamps(for: target).flatMap(config.bulbs)
+        let bulbs = config.lights(for: target)
         let steps = steps(for: bulbs, states: store.loadStates(), duration: duration)
         guard !steps.isEmpty else { throw LightError.alreadyOff }
 

@@ -184,11 +184,16 @@ struct LampGrid: View {
             ForEach(lamps) { lamp in
                 let target = LightTarget.lamp(lamp.id)
                 let summary = model.summary(of: target)
+                let isPlug = model.config.isPlug(lamp)
                 VStack(alignment: .leading, spacing: 14) {
                     HStack {
-                        HStack(spacing: -12) {
-                            ForEach(0..<min(lamp.bulbIDs.count, 3), id: \.self) { _ in
-                                BulbBuddy(isOn: summary.isOn, rgb: summary.displayRGB).frame(height: 46)
+                        if isPlug {
+                            PlugBuddy(isOn: summary.isOn).frame(height: 46)
+                        } else {
+                            HStack(spacing: -12) {
+                                ForEach(0..<min(lamp.bulbIDs.count, 3), id: \.self) { _ in
+                                    BulbBuddy(isOn: summary.isOn, rgb: summary.displayRGB).frame(height: 46)
+                                }
                             }
                         }
                         Spacer(minLength: 0)
@@ -203,7 +208,7 @@ struct LampGrid: View {
                         .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint("Öffnet Farbe und Helligkeit")
+                    .accessibilityHint(isPlug ? "Öffnet die Steckdose" : "Öffnet Farbe und Helligkeit")
                 }
                 .padding(16)
                 .modifier(GlowingSurface(summary: summary))

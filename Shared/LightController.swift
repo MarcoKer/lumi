@@ -44,13 +44,17 @@ enum LightPlanner {
             return plan(scene, bulbs: lamps.flatMap(config.bulbs), states: states)
         }
 
+        // Alles Weitere können nur Lampen.
+        let lights = lamps.filter { !config.isPlug($0) }
+        guard !lights.isEmpty else { return LightPlan() }
+
         // Farbe und Helligkeit betreffen die Lampen, die an sind. Ist im genannten Raum alles aus, gehen sie an.
-        var affected = lamps.filter { LightSummary(lamps: [$0], states: states).isOn }
+        var affected = lights.filter { LightSummary(lamps: [$0], states: states).isOn }
         if affected.isEmpty {
             var isScene = false
             if case .preset = action { isScene = true }
             guard isScene || (config.resolve(target) != .all && action != .dimmer) else { throw LightError.noLampOn }
-            affected = lamps
+            affected = lights
         }
 
         // Pro Lampe einen gemeinsamen Wert, damit mehrere Birnen in einer Lampe gleich aussehen.
@@ -135,7 +139,9 @@ struct LightController: Sendable {
     static func current(store: HomeStore = .shared) throws -> LightController {
         if store.loadConfig().isDemo { return LightController(store: store, backend: DemoBackend(store: store), queue: .shared) }
         guard let key = KeychainStore.apiKey() else { throw LightError.notSetUp }
-        #if os(iOS)
+        #if LUMI_APP
+        return LightController(store: store, backend: HomeBackend(govee: GoveeClient(apiKey: key)), lan: .shared, queue: .shared)
+        #elseif os(iOS)
         return LightController(store: store, backend: GoveeClient(apiKey: key), lan: .shared, queue: .shared)
         #else
         return LightController(store: store, backend: GoveeClient(apiKey: key), queue: .shared)
@@ -231,7 +237,7 @@ struct LightController: Sendable {
         let config = store.loadConfig()
         var states = store.loadStates()
         if action != .on, action != .off {
-            let bulbs = config.lamps(for: target).flatMap(config.bulbs)
+            let bulbs = config.lights(for: target)
             states = (try? await refreshStates(of: bulbs)) ?? states
         }
         let plan = try LightPlanner.plan(action, target: target, config: config, states: states)

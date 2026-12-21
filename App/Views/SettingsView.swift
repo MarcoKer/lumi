@@ -286,6 +286,7 @@ private struct RoomEditor: View {
 struct LampsEditor: View {
     @Environment(AppModel.self) private var model
     @State private var editedLamp: Lamp?
+    @State private var isAddingPlug = false
 
     var body: some View {
         List {
@@ -299,7 +300,7 @@ struct LampsEditor: View {
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Text(lamp.bulbIDs.count == 1 ? "1 Birne" : "\(lamp.bulbIDs.count) Birnen")
+                            Text(model.config.isPlug(lamp) ? "Steckdose" : lamp.bulbIDs.count == 1 ? "1 Birne" : "\(lamp.bulbIDs.count) Birnen")
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -308,9 +309,17 @@ struct LampsEditor: View {
             } footer: {
                 Text("Tippe eine Lampe an, um weitere Birnen dazuzunehmen.")
             }
+            Section {
+                Button("Steckdose aus Apple Home", systemImage: "powerplug.fill") { isAddingPlug = true }
+            } footer: {
+                Text("Für Steckdosen, die du schon in der Home-App von Apple hast. Im Widget schaltet Lumi nur Lampen, weil Apple Steckdosen dort nicht zulässt.")
+            }
         }
         .navigationTitle("Lampen")
-        .sheet(item: $editedLamp) { LampEditor(lamp: $0) }
+        .sheet(item: $editedLamp) { lamp in
+            if model.config.isPlug(lamp) { PlugEditor(lamp: lamp) } else { LampEditor(lamp: lamp) }
+        }
+        .sheet(isPresented: $isAddingPlug) { PlugPicker() }
     }
 }
 
@@ -330,7 +339,7 @@ private struct LampEditor: View {
                     }
                 }
                 Section {
-                    ForEach(model.config.bulbs) { bulb in
+                    ForEach(model.config.lights) { bulb in
                         HStack {
                             CheckRow(isOn: lamp.bulbIDs.contains(bulb.id)) { toggle(bulb) } label: {
                                 Text(bulb.name)
@@ -436,7 +445,7 @@ private struct LocalControlRow: View {
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text("Schnell im WLAN: \(model.localBulbs) von \(model.config.bulbs.count)")
+                    Text("Schnell im WLAN: \(model.localBulbs) von \(model.config.lights.count)")
                     if isSearching { Spacer(); ProgressView() }
                 }
                 Text("Lokal reagieren Lampen sofort statt nach 2 bis 3 Sekunden. Dafür in der Govee-App bei jeder Lampe „LAN-Steuerung“ einschalten, dann hier tippen.")

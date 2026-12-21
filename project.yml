@@ -29,6 +29,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(LUMI_BUNDLE_ID)
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        # HomeKit gibt es nur in der App, nicht im Widget.
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) LUMI_APP
     info:
       path: App/Info.plist
       properties:
@@ -37,6 +39,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LumiAppGroup: group.$(LUMI_BUNDLE_ID)
         NSSupportsLiveActivities: true
+        NSHomeKitUsageDescription: Lumi schaltet eure Steckdosen aus Apple Home.
         NSLocalNetworkUsageDescription: Lumi steuert eure Govee-Lampen direkt im WLAN, das geht viel schneller als über das Internet.
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
@@ -58,6 +61,7 @@ targets:
     entitlements:
       path: App/Lumi.entitlements
       properties:
+        com.apple.developer.homekit: true
         com.apple.security.application-groups: [group.$(LUMI_BUNDLE_ID)]
   LumiWidgets:
     type: app-extension

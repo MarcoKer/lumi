@@ -86,7 +86,7 @@ enum WakeUpScheduler {
     /// Probelauf: in 10 Sekunden ein Sonnenaufgang über 2 Minuten.
     static func trial(target: LightTarget, store: HomeStore = .shared) async throws {
         let config = store.loadConfig()
-        let bulbs = config.lamps(for: target).flatMap(config.bulbs)
+        let bulbs = config.lights(for: target)
         guard !bulbs.isEmpty else { throw LightError.nothingFound }
         guard let key = KeychainStore.apiKey() else { throw LightError.notSetUp }
         try await gate.run {
@@ -115,7 +115,7 @@ enum WakeUpScheduler {
         let config = store.loadConfig()
         let target = alarm.targetID.flatMap(LightTarget.init(id:)) ?? config.heartTarget
         let duration = Double(alarm.minutes) * 60
-        let steps = steps(for: config.lamps(for: target).flatMap(config.bulbs), duration: duration)
+        let steps = steps(for: config.lights(for: target), duration: duration)
 
         // Auch der Sonnenaufgang, der gerade läuft, gehört zum Plan.
         var wanted: [String: Date] = [:]

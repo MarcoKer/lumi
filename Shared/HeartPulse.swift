@@ -6,7 +6,7 @@ extension LightController {
     /// - Parameter known: Was gerade zu sehen ist, auch wenn der letzte Befehl noch unterwegs ist.
     func sendHeart(to target: LightTarget, known: [String: BulbState]? = nil, beat: Duration = .milliseconds(650)) async throws {
         let config = store.loadConfig()
-        let bulbs = config.lamps(for: target).flatMap(config.bulbs)
+        let bulbs = config.lights(for: target)
         guard !bulbs.isEmpty else { throw LightError.nothingFound }
         let known = known ?? store.loadStates()
         let counts = bulbs.map { queue.commandCount(for: $0.id) }

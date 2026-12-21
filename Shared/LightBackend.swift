@@ -33,6 +33,8 @@ enum LightError: LocalizedError, Equatable {
     case offline([String])
     case unreachable([String])
     case server(String)
+    /// Meldung rund um Apple Home, schon fertig formuliert.
+    case homeKit(String)
 
     var isOffline: Bool {
         if case .offline = self { return true }
@@ -60,6 +62,7 @@ enum LightError: LocalizedError, Equatable {
         case .unreachable(let names):
             names.count > 1 ? "\(Self.list(names)) haben nicht reagiert." : "\(Self.list(names)) hat nicht reagiert."
         case .server(let message): "Govee meldet einen Fehler: \(message)"
+        case .homeKit(let message): message
         }
     }
 }
@@ -99,7 +102,8 @@ struct DemoBackend: LightBackend {
     func bulbs() async throws -> [Bulb] { Self.bulbs }
 
     func state(of bulb: Bulb) async throws -> BulbState {
-        store.loadStates()[bulb.id] ?? BulbState(isOn: false, brightness: 60, kelvin: 2700, isOnline: true)
+        store.loadStates()[bulb.id]
+            ?? (bulb.isPlug ? BulbState(isOn: false, isOnline: true) : BulbState(isOn: false, brightness: 60, kelvin: 2700, isOnline: true))
     }
 
     func effects(of bulb: Bulb) async throws -> [LightEffect] {
