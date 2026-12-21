@@ -1,5 +1,7 @@
 # Lumi
 
+[English](README.md) · **Deutsch**
+
 iPhone-App für eure Govee-Lampen: Räume, Lampen aus mehreren Birnen, Szenen, Einschlaf-Timer, Widgets und Siri.
 Jede Raumkarte ist ein kleines Zimmer, in dem ihr wach seid, solange Licht brennt. In der Raumansicht kann man die Figuren antippen.
 
@@ -75,6 +77,9 @@ Ganz ohne „Licht“ und „Lumi“ („Hey Siri, Wohnzimmer rot“) gibt es zw
   unter „Matter“. Danach versteht Siri sie von selbst, und Lumi steuert sie weiter wie bisher.
 - **Eigener Kurzbefehl:** in der Kurzbefehle-App die Aktion „Licht frei ansagen“ mit dem Satz „Wohnzimmer rot“ anlegen und den
   Kurzbefehl genauso nennen.
+
+Heißt ein Raum in Apple Home genauso wie in Lumi, nimmt Siri Sätze mit diesem Raum selbst an. Dann entweder die Lampe dort
+hinzufügen oder den Raum in der Home-App löschen, wenn er leer ist.
 
 Was Siri an Lumi weitergegeben hat, steht im Govee-Protokoll in den Einstellungen.
 

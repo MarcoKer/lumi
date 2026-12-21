@@ -1,0 +1,83 @@
+# Lumi
+
+**English** · [Deutsch](README.de.md)
+
+A native iPhone app for [Govee](https://www.govee.com) lights. Lumi talks to your lamps directly over Wi-Fi, so they react right away, and it
+understands sentences the way you would actually say them. Every room is a small illustrated scene whose residents wake up
+when the light goes on.
+
+<p align="center">
+  <img src="docs/screenshots/home.png" width="24%" alt="Home screen with three illustrated rooms, two of them lit">
+  <img src="docs/screenshots/room.png" width="24%" alt="Room view with brightness slider, color wheel and white tone">
+  <img src="docs/screenshots/voice.png" width="24%" alt="Trying out a spoken sentence that controls two rooms at once">
+  <img src="docs/screenshots/widget.png" width="24%" alt="Home Screen widget with one tile per room">
+</p>
+
+> The app and its Siri phrases are in German for now. The code comments are too.
+
+## Features
+
+- **Fast local control.** Uses Govee's official LAN API when a lamp supports it and falls back to the Govee cloud on its own,
+  for example when you are not at home.
+- **Rooms and multi-bulb lamps.** Group several bulbs into one lamp, and lamps into rooms.
+- **Natural language.** "Living room red and kitchen off", "everything off except the bedroom", "it's too bright in here",
+  "what's still on?" A rule-based parser handles everyday sentences. Anything it does not know goes to Apple's on-device
+  language model, if the iPhone has one.
+- **Siri, widgets and Control Center.** Switch rooms from the Home Screen, the Lock Screen or by voice.
+- **Wake-up light and sleep timer.** Commands are handed to iOS in advance and run while the phone is locked, with a countdown on
+  the Lock Screen and in the Dynamic Island.
+- **Scenes and Govee effects.** Six built-in moods, your own saved scenes, and the effects your lamps offer.
+- **HomeKit plugs.** Outlets from Apple Home can join a room.
+- **Playful details.** Snow in winter, a Christmas tree in December, a pet of your choice, and a heart button that makes a lamp
+  pulse pink for someone you love.
+
+An Apple Watch app is included but still experimental.
+
+## Privacy
+
+There is no Lumi server, no account and no tracking. The Govee API key stays in the iOS keychain. Lumi only talks to your lamps, to the
+Govee API and, if you allow it, to Apple Home. The diagnostic log stays on the phone and never contains the key.
+
+## Getting started
+
+You need a Mac with a recent Xcode (Lumi is built with Xcode 27), an iPhone with iOS 18 or later, and at least one Govee light that is connected to Wi-Fi.
+
+1. Request an API key in the Govee Home app: Settings → *Apply for API Key*.
+2. Clone the repository and open `Lumi.xcodeproj`.
+3. In `project.yml`, set `LUMI_BUNDLE_ID` and `DEVELOPMENT_TEAM` to your own values and run [`xcodegen`](https://github.com/yonaskolb/XcodeGen).
+4. Select your iPhone and press Run. A free Apple ID works, but the app then has to be reinstalled every 7 days.
+5. Enter the API key in the app. You can also explore Lumi with sample lamps first.
+
+For fast local control, switch on *LAN Control* for each lamp in the Govee Home app, then tap *Schnell im WLAN* in Lumi's settings.
+
+The [German guide](README.de.md) covers everything in more detail, including Siri phrases, a second iPhone and Apple Home.
+
+## How it works
+
+| Part | What it does |
+| --- | --- |
+| [`Shared/LightQueue.swift`](Shared/LightQueue.swift) | One queue per bulb. Only one command is in flight, and the latest wish wins. |
+| [`Shared/GoveeLAN.swift`](Shared/GoveeLAN.swift) | Local control over UDP: discovery, confirmation, retries and fallback. |
+| [`Shared/GoveeClient.swift`](Shared/GoveeClient.swift) | Client for the official Govee cloud API. |
+| [`Shared/CommandParser.swift`](Shared/CommandParser.swift) | Turns spoken German into commands. |
+| [`Shared/WakeUp.swift`](Shared/WakeUp.swift) | Plans sunrises as background transfers that iOS sends by itself. |
+| [`Shared/RoomScene.swift`](Shared/RoomScene.swift) | Draws the rooms and characters in code, without image files. |
+
+`App` holds the interface, `Widgets` the widgets, `Watch` the watch app and `Tests` the tests. Lumi is written in Swift 6 and SwiftUI and has no
+third-party dependencies.
+
+Run the tests with:
+
+```bash
+xcodebuild test -project Lumi.xcodeproj -scheme Lumi -destination 'platform=iOS Simulator,name=iPhone 17'
+```
+
+## Contributing
+
+Bug reports and ideas are welcome. Helpful next steps would be an English translation, support for more Govee models and
+testing with other lamps. Please leave API keys and device IDs out of issues and logs.
+
+## About
+
+Lumi started as a private app for two people and one flat. It is built with the help of
+[Claude Code](https://claude.com/claude-code). Lumi is not affiliated with Govee or Apple.
