@@ -256,8 +256,8 @@ struct SpeechTests {
         #expect(!titles.contains("Office an"))
         #expect(!titles.contains { $0.contains("Prozent dunkler") || $0.contains("Prozent heller") })
         #expect(titles.filter { $0 == "Wohnzimmer dunkler" }.count == 1 && Set(commands.map(\.id)).count == commands.count)
-        // Zwei Muster, zwei App-Namen („Lumi“, „Licht“), dazu die festen Sätze: unter Apples Grenze von 1000.
-        #expect((commands.count * 2 + 12) * 2 <= 1000)
+        // Drei Muster, zwei App-Namen („Lumi“, „Licht“), dazu die festen Sätze: unter Apples Grenze von 1000.
+        #expect((commands.count * 3 + 12) * 2 <= 1000)
     }
 
     /// iOS lernt höchstens 1000 Sätze: Muster mal Befehle, dazu die Raummuster und feste Sätze.
@@ -265,7 +265,7 @@ struct SpeechTests {
         var config = config
         for index in 0..<8 { config.rooms.append(Room(name: "Zimmer \(index)")) }
         let commands = LightCommandEntity.all(in: config)
-        #expect((commands.count * 2 + 12) * 2 <= 1000)
+        #expect((commands.count * 3 + 12) * 2 <= 1000)
         for room in config.rooms {
             for wish in ["an", "aus", "dimmen", "wärmer"] { #expect(commands.contains { $0.title == "\(room.spokenPlace) \(wish)" }) }
         }

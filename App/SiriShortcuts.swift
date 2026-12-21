@@ -106,7 +106,7 @@ struct LightCommandEntity: AppEntity {
     /// Siri lernt höchstens 1000 Sätze pro App, Parameterwerte zählen mal. Mit rund 180 Einträgen ging es am 21.12. den ganzen
     /// Morgen, mit 232 mal vier Mustern traf Siri danach keinen einzigen Satz mehr und suchte stattdessen im Web. Die Zweitnamen
     /// der App („Licht“) zählen wohl mit. Also wenige Einträge, zwei Muster, und das Wichtigste zuerst.
-    static let limit = 170
+    static let limit = 160
 
     /// Das Wichtigste zuerst, damit bei vielen Räumen nur seltene Befehle wegfallen. Die versteht „Frag Lumi“ trotzdem.
     /// Jeder Raum kostet gut 50 Plätze, ab drei Räumen wird es eng.
@@ -132,7 +132,7 @@ struct LightCommandEntity: AppEntity {
             result += power.map { .init(target: .lamp(lamp.id), place: lamp.name, wish: $0) }
         }
         result += shortRooms(SpokenWish.looks) + everywhere(SpokenWish.looks)
-        result += shortRooms(SpokenWish.levels) + everywhere(SpokenWish.levels)
+        result += everywhere(SpokenWish.levels) + shortRooms(SpokenWish.levels)
         result += shortRooms(SpokenWish.verbs) + everywhere(SpokenWish.verbs)
         result += everywhere(SpokenWish.chains) + shortRooms(SpokenWish.chains)
         result += shortRooms(SpokenWish.others) + everywhere(SpokenWish.others) + shortRooms(SpokenWish.colorChains) + everywhere(SpokenWish.colorChains)
@@ -308,11 +308,12 @@ struct LumiShortcuts: AppShortcutsProvider {
             intent: LightCommandIntent(),
             // „Licht“ gilt als zweiter Name der App (INAlternativeAppNames), deshalb klingen die Sätze ganz normal:
             // „Mach das Licht im Wohnzimmer an und wärmer“, „Licht im Wohnzimmer dimmen“, „Licht aus“.
-            // Nur zwei Muster, siehe `LightCommandEntity.limit`. „Schalte das Licht …“ und „Dimm das Licht im …“ gleicht Siri
-            // laut Apple selbst an ähnliche Sätze an.
+            // Wenige Muster, siehe `LightCommandEntity.limit`. „Schalte das Licht …“ gleicht Siri laut Apple selbst an.
+            // „Licht im Wohnzimmer …“ ohne Anrede nimmt Siri für Apple Home; mit „Lumi“ vorne kommt der Satz hier an.
             phrases: [
                 "\(.applicationName) \(\.$command)",
                 "Mach das \(.applicationName) \(\.$command)",
+                "\(.applicationName), mach das Licht \(\.$command)",
             ],
             shortTitle: "Licht steuern",
             systemImageName: "lightbulb.fill"

@@ -60,6 +60,7 @@ ab, dafür die Datei einfach noch mal schicken.
 | Satz | Wirkung |
 | --- | --- |
 | „Licht aus“, „Mach das Licht heller“, „Dimm das Licht“ | alle Lampen, die an sind, oder euer Standardraum |
+| „Lumi, mach das Licht im Wohnzimmer dunkler“ | natürlicher Satz mit Lumi als Anrede |
 | „Mach das Licht im Wohnzimmer rot“, „Licht Wohnzimmer aus“ | nur dieser Raum |
 | „Licht Schlafzimmer dimmen“, „Dimm das Licht im Schlafzimmer“ | deutlich dunkler |
 | „Licht Wohnzimmer auf 30 Prozent“ | 20, 30, 50 oder 100 Prozent, andere Werte über „Frag Lumi“ |
@@ -77,6 +78,9 @@ ab, dafür die Datei einfach noch mal schicken.
 | „Frag Lumi“, dann „Herbststimmung“ oder „wie am Strand“ | passende Farbe |
 
 Apple verlangt den App-Namen im Satz. „Licht“ gilt für Siri als zweiter Name von Lumi, deshalb klingen die Sätze normal.
+Sätze wie „Licht im Wohnzimmer dunkler“ nimmt Siri aber für Apple Home, sobald dort ein Zuhause eingerichtet ist, und Lumi
+bekommt sie nie. Lass das „im“ weg („Licht Wohnzimmer dunkler“) oder sprich Lumi vorne an („Lumi, mach das Licht im
+Wohnzimmer dunkler“). Ganz natürlich wird es erst, wenn die Lampen selbst in Apple Home sind, siehe unten.
 Siri lernt pro App höchstens 1000 Sätze, deshalb kennt es direkt nur die häufigsten; alles andere versteht „Frag Lumi“.
 Es muss aber ein eigenes Wort sein: „Licht im Wohnzimmer aus“ geht, „Wohnzimmerlicht aus“ erkennt Siri nicht als Lumi.
 Versteht Lumi einen freien Satz nicht, fragt es Apples Sprachmodell auf dem iPhone (ab iOS 26, mit Apple Intelligence).
