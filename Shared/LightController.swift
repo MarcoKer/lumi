@@ -74,7 +74,7 @@ enum LightPlanner {
         if affected.isEmpty {
             var isScene = false
             if case .preset = action { isScene = true }
-            guard isScene || (config.resolve(target) != .all && action != .dimmer) else { throw LightError.noLampOn }
+            guard isScene || (config.resolve(target) != .all && !action.isOnlyDimming) else { throw LightError.noLampOn }
             affected = lights
         }
 
@@ -145,6 +145,7 @@ enum LightPlanner {
         case .warmer: return kelvin((current.kelvin ?? 4000) - kelvinStep)
         case .cooler: return kelvin((current.kelvin ?? 4000) + kelvinStep)
         case .brightness(let value): return brightness(value)
+        case .change(let amount): return brightness((current.brightness ?? 50) + amount)
         case .kelvin(let value): return kelvin(value)
         case .color(let color): return rgb(color.rgb)
         case .rgb(let value): return rgb(value)
@@ -304,7 +305,7 @@ struct LightController: Sendable {
         let verb = config.resolve(target) == .all ? "sind" : "ist"
         let level = LightSummary(lamps: config.lamps(for: target), states: store.loadStates()).brightness
         switch action {
-        case .brighter, .dimmer, .dim, .step, .brightness: return "\(name) \(verb) jetzt auf \(level ?? 100) Prozent."
+        case .brighter, .dimmer, .dim, .step, .brightness, .change: return "\(name) \(verb) jetzt auf \(level ?? 100) Prozent."
         case .preset, .custom, .effect: return "\(config.title(of: action)) ist an."
         case .rgb: return "\(name) \(config.resolve(target) == .all ? "leuchten" : "leuchtet") jetzt in der neuen Farbe."
         default: return "\(name) \(verb) jetzt \(action.title)."

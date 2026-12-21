@@ -36,6 +36,9 @@ Mit dem Apple Developer Program (kostenpflichtig) hält sie ein Jahr und lässt 
    Einstellungen > Govee auf „Schnell im WLAN“ tippen. Lumi spricht diese Lampen direkt im WLAN an, sie folgen auch
    beim Ziehen am Regler. Alle anderen und alles von unterwegs läuft über die Govee-Cloud, das dauert etwas länger.
 
+Lampen umbenennen: lange auf ihre Kachel drücken oder die Lampe öffnen und den Stift oben rechts antippen. In der Govee-App
+bleibt der alte Name.
+
 ## Steckdosen aus Apple Home
 
 Steckdosen mit HomeKit (zum Beispiel Refoss oder Meross MSS210) kommen über Apple Home in die App: Einstellungen > Lampen >
@@ -49,8 +52,8 @@ Steckdosen mit HomeKit (zum Beispiel Refoss oder Meross MSS210) kommen über App
 ## 4. Zweites iPhone
 
 App wie in Schritt 2 installieren. Dann auf dem ersten iPhone Einstellungen > „Einrichtung weitergeben“ und die Datei
-per AirDrop schicken. Sie enthält den API-Key. Spätere Änderungen an Räumen gleichen sich nicht automatisch ab,
-dafür die Datei einfach noch mal schicken.
+per AirDrop schicken. Sie enthält den API-Key. Spätere Änderungen an Räumen und Namen gleichen sich nicht automatisch
+ab, dafür die Datei einfach noch mal schicken.
 
 ## Siri
 
@@ -59,6 +62,8 @@ dafür die Datei einfach noch mal schicken.
 | „Licht aus“, „Mach das Licht heller“, „Dimm das Licht“ | alle Lampen, die an sind, oder euer Standardraum |
 | „Mach das Licht im Wohnzimmer rot“, „Licht Wohnzimmer aus“ | nur dieser Raum |
 | „Dimm das Licht im Schlafzimmer“ | deutlich dunkler |
+| „Mach das Licht im Wohnzimmer auf 30 Prozent“ | feste Helligkeit in Zehnerschritten, andere Werte über „Frag Lumi“ |
+| „Mach das Licht im Wohnzimmer um 5 Prozent höher“, „… niedriger“ | 5, 10, 20 oder 30 Prozent, andere Werte über „Frag Lumi“ |
 | „Mach das Licht im Wohnzimmer bläulicher“, „… kräftiger“ | verschiebt die Farbe, auch „weniger rot“ oder „blasser“ |
 | „Mach das Licht im Wohnzimmer gemütlich“ | sehr warmes, gedimmtes Licht |
 | „Licht im Wohnzimmer dimmen“, „Mach das Licht im Wohnzimmer an und wärmer“ | andere Reihenfolge, auch verkettet |

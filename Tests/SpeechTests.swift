@@ -40,6 +40,17 @@ struct SpeechTests {
         ("Küche auf volle Helligkeit", "Küche:bri:100"), ("Schlafzimmer nur halb so hell", "Schlafzimmer:bri:50"),
         ("es ist zu hell im Schlafzimmer", "Schlafzimmer:dim"), ("mir ist zu dunkel hier", "-:brighter"),
         ("das blendet", "-:dim"), ("ich kann nichts sehen", "-:step:3"), ("mach mal weniger Licht", "-:dimmer"),
+        // Um einen Wert heller oder dunkler
+        ("mach das Licht im Wohnzimmer um 5 Prozent höher", "Wohnzimmer:change:5"), ("Wohnzimmer um 5 % niedriger", "Wohnzimmer:change:-5"),
+        ("mach es 10 Prozent heller", "-:change:10"), ("Küche um zwanzig Prozent dunkler", "Küche:change:-20"),
+        ("dimm das Schlafzimmer um 15 Prozent", "Schlafzimmer:change:-15"), ("senk das Licht im Wohnzimmer um 7 Prozent ab", "Wohnzimmer:change:-7"),
+        ("erhöhe die Helligkeit um etwa 12 Prozent", "-:change:12"), ("Wohnzimmer um 5 runter", "Wohnzimmer:change:-5"),
+        ("30 Prozent weniger Licht", "-:change:-30"), ("noch 10 Prozent mehr im Schlafzimmer", "Schlafzimmer:change:10"),
+        ("um 10 Prozent heller und wärmer", "-:change:10 -:warmer"), ("mach das Licht im Wohnzimmer auf 30 %", "Wohnzimmer:bri:30"),
+        // „Auf“ bleibt ein fester Wert, „um“ ohne Richtung ist keiner
+        ("dreh die Küche runter auf 30 Prozent", "Küche:bri:30"), ("dimme das Licht auf etwa 20 Prozent", "-:bri:20"),
+        ("senke das Schlafzimmer auf 25 Prozent", "Schlafzimmer:bri:25"), ("mach um 10 Prozent wärmer", "-:warmer"),
+        ("mach das Licht höher", "-:brighter"), ("Wohnzimmer niedriger", "Wohnzimmer:dimmer"),
         // An und aus
         ("Licht aus", "-:off"), ("Wohnzimmer Licht an", "Wohnzimmer:on"), ("Licht im Schlafzimmer", "Schlafzimmer:on"),
         ("schalte bitte das Licht in der Küche ein", "Küche:on"), ("schalt die Küche ab", "Küche:off"),
@@ -189,7 +200,8 @@ struct SpeechTests {
     }
 
     @Test func commandIDsSurviveAndOldOnesStillWork() throws {
-        for entity in LightCommandEntity.all(in: config) {
+        let levels = LevelCommandEntity.all(in: config).map(\.command), power = PowerCommandEntity.all(in: config).map(\.command)
+        for entity in LightCommandEntity.all(in: config) + levels + power {
             let copy = try #require(LightCommandEntity(id: entity.id, config: config))
             #expect(copy.id == entity.id && copy.title == entity.title && copy.commands == entity.commands)
         }
@@ -236,6 +248,15 @@ struct SpeechTests {
             for place in ["im Wohnzimmer", "im Schlafzimmer", "im Büro"] { #expect(titles.contains("\(place) \(wish)"), "\(place) \(wish) fehlt") }
         }
         #expect(!titles.contains("Office an"))
+
+        let levels = Set(LevelCommandEntity.all(in: config).map(\.command.title)), power = Set(PowerCommandEntity.all(in: config).map(\.command.title))
+        for place in ["im Wohnzimmer ", "im Schlafzimmer ", "im Büro ", ""] {
+            for wish in ["auf 10 Prozent", "auf 30 Prozent", "auf 100 Prozent", "um 5 Prozent höher", "um 5 Prozent niedriger", "um 30 Prozent dunkler"] {
+                #expect(levels.contains(place + wish), "\(place)\(wish) fehlt")
+            }
+            for wish in ["an", "aus", "ein"] { #expect(power.contains(place + wish), "\(place)\(wish) fehlt") }
+        }
+        #expect(power.contains("überall aus"))
     }
 
     /// iOS lernt höchstens 1000 Sätze: Muster mal Befehle, dazu die Raummuster und feste Sätze.
@@ -243,7 +264,9 @@ struct SpeechTests {
         var config = config
         for index in 0..<8 { config.rooms.append(Room(name: "Zimmer \(index)")) }
         let commands = LightCommandEntity.all(in: config)
-        #expect(commands.count * 4 + (config.rooms.count + 1) * 3 + 20 <= 1000)
+        let levels = LevelCommandEntity.all(in: config), power = PowerCommandEntity.all(in: config)
+        #expect(commands.count * 3 + levels.count * 2 + power.count + (config.rooms.count + 1) * 3 + 20 <= 1000)
+        #expect(Set(levels.map(\.id)).count == levels.count && Set(power.map(\.id)).count == power.count)
         for room in config.rooms {
             for wish in ["an", "aus", "dimmen", "wärmer"] { #expect(commands.contains { $0.title == "\(room.spokenPlace) \(wish)" }) }
         }

@@ -72,7 +72,7 @@ struct ParserTests {
     }
 
     @Test func actionIDsRoundTrip() {
-        for action in LightAction.spoken + [.rgb(0x123456), .coldWhite] { #expect(LightAction(id: action.id) == action) }
+        for action in LightAction.spoken + [.rgb(0x123456), .coldWhite, .change(5), .change(-20)] { #expect(LightAction(id: action.id) == action) }
         for target in [LightTarget.automatic, .all, .room(UUID()), .lamp(UUID())] {
             #expect(LightTarget(id: target.id) == target)
         }
@@ -95,6 +95,28 @@ struct PlannerTests {
         ]
         let plan = try LightPlanner.plan(.brighter, target: room("Wohnzimmer", in: config), config: config, states: states)
         #expect(plan.steps.map(\.commands) == [[.brightness(70)], [.brightness(70)], [.power(true), .brightness(70)]])
+    }
+
+    /// „Um 5 Prozent höher“ zählt Prozentpunkte, bleibt zwischen 1 und 100 und macht beim Dimmen nichts an.
+    @Test func changeMovesBrightnessByPoints() throws {
+        func result(_ amount: Int, from level: Int?) throws -> [[BulbCommand]] {
+            let states = level.map { ["demo-7": BulbState(isOn: true, brightness: $0, kelvin: 2700)] } ?? [:]
+            return try LightPlanner.plan(.change(amount), target: room("Küche", in: config), config: config, states: states).steps.map(\.commands)
+        }
+        #expect(try result(5, from: 40) == [[.brightness(45)]] && result(-5, from: 40) == [[.brightness(35)]])
+        #expect(try result(30, from: 90) == [[.brightness(100)]] && result(-30, from: 10) == [[.brightness(1)]])
+        #expect(throws: LightError.noLampOn) { try result(-5, from: nil) }
+        #expect(try result(5, from: nil) == [[.power(true), .brightness(55)]])
+    }
+
+    @Test func renamedLampKeepsNameAfterReload() throws {
+        var config = config
+        let lamp = try #require(config.lamps.first)
+        config.rename(lampID: lamp.id, to: "  Leselampe ")
+        config.rename(lampID: lamp.id, to: "   ")
+        config.merge(bulbs: config.bulbs)
+        #expect(config.lamp(lamp.id)?.name == "Leselampe")
+        #expect(CommandParser(config: config).parse("Leselampe aus") == .init(target: .lamp(lamp.id), action: .off))
     }
 
     @Test func colorOnlyTouchesLampsThatAreOn() throws {

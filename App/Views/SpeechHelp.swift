@@ -9,7 +9,7 @@ struct SpeechHelp: View {
     @State private var isWorking = false
 
     private let examples = [
-        "Wohnzimmer an und wärmer", "Wohnzimmer dimmen", "Mach es viel heller", "Wohnzimmer rot und Küche aus", "Alles aus außer Schlafzimmer",
+        "Wohnzimmer an und wärmer", "Wohnzimmer dimmen", "Wohnzimmer auf 30 Prozent", "Wohnzimmer um 5 Prozent höher", "Mach es viel heller", "Wohnzimmer rot und Küche aus", "Alles aus außer Schlafzimmer",
         "Mir ist zu hell", "Wohnzimmer etwas bläulicher", "Farbe kräftiger", "Mach es gemütlich", "In einer Viertelstunde aus", "Was ist noch an?",
     ]
 

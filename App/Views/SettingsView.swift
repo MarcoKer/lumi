@@ -320,7 +320,7 @@ struct LampsEditor: View {
                     .tint(.primary)
                 }
             } footer: {
-                Text("Tippe eine Lampe an, um weitere Birnen dazuzunehmen.")
+                Text("Tippe eine Lampe an, um sie umzubenennen oder weitere Birnen dazuzunehmen.")
             }
             Section {
                 Button("Steckdose aus Apple Home", systemImage: "powerplug.fill") { isAddingPlug = true }

@@ -178,6 +178,7 @@ struct LightCard: View {
 struct LampGrid: View {
     @Environment(AppModel.self) private var model
     let lamps: [Lamp]
+    @State private var renamedLamp: Lamp?
 
     var body: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], spacing: 14) {
@@ -201,7 +202,7 @@ struct LampGrid: View {
                     }
                     NavigationLink(value: target) {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(lamp.name).font(.headline).lineLimit(1)
+                            Text(lamp.name).font(.headline).lineLimit(1).minimumScaleFactor(0.75)
                             Text(summary.statusText).font(.subheadline).opacity(0.8).lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -212,8 +213,34 @@ struct LampGrid: View {
                 }
                 .padding(16)
                 .modifier(GlowingSurface(summary: summary))
+                .contentShape(.contextMenuPreview, .rect(cornerRadius: 28))
+                .contextMenu { Button("Umbenennen", systemImage: "pencil") { renamedLamp = lamp } }
             }
         }
+        .renaming($renamedLamp)
+    }
+}
+
+extension View {
+    /// Fragt nach einem neuen Namen, sobald `lamp` gesetzt ist.
+    func renaming(_ lamp: Binding<Lamp?>) -> some View { modifier(RenameAlert(lamp: lamp)) }
+}
+
+private struct RenameAlert: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Binding var lamp: Lamp?
+    @State private var name = ""
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: lamp) { if let lamp { name = lamp.name } }
+            .alert("Umbenennen", isPresented: Binding { lamp != nil } set: { if !$0 { lamp = nil } }, presenting: lamp) { lamp in
+                TextField("z. B. Deckenlampe", text: $name)
+                Button("Abbrechen", role: .cancel) {}
+                Button("Sichern") { model.update { $0.rename(lampID: lamp.id, to: name) } }
+            } message: { lamp in
+                Text("So heißt sie dann in Lumi und bei Siri. In \(model.config.isPlug(lamp) ? "Apple Home" : "der Govee-App") bleibt der Name gleich.")
+            }
     }
 }
 

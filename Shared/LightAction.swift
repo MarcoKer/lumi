@@ -63,6 +63,8 @@ enum LightAction: Hashable, Sendable {
     /// Mehrere Stufen auf einmal, „viel heller“ oder „viel dunkler“.
     case step(Int)
     case brightness(Int)
+    /// „Um 5 Prozent heller“ oder mit negativem Wert dunkler, in Prozentpunkten.
+    case change(Int)
     case kelvin(Int)
     case color(NamedColor)
     case rgb(Int)
@@ -82,7 +84,7 @@ enum LightAction: Hashable, Sendable {
     static let spoken: [LightAction] =
         [.on, .off, .dim, .brighter, .dimmer, .warmer, .cooler]
         + NamedColor.allCases.map(LightAction.color)
-        + [.brightness(100), .brightness(50), .brightness(10), .warmWhite, .white]
+        + [.brightness(100), .brightness(10), .warmWhite, .white]
         + PresetScene.allCases.map(LightAction.preset)
         + NamedColor.allCases.map { .tint($0, 35) }
         + [.saturation(30), .saturation(-30)]
@@ -98,6 +100,7 @@ enum LightAction: Hashable, Sendable {
         case .dim: "dim"
         case .step(let count): "step:\(count)"
         case .brightness(let value): "bri:\(value)"
+        case .change(let amount): "change:\(amount)"
         case .kelvin(let value): "ct:\(value)"
         case .color(let color): "color:\(color.rawValue)"
         case .rgb(let value): "rgb:\(value)"
@@ -128,6 +131,9 @@ enum LightAction: Hashable, Sendable {
             case "bri":
                 guard let value = Int(parts[1]) else { return nil }
                 self = .brightness(value)
+            case "change":
+                guard let amount = Int(parts[1]) else { return nil }
+                self = .change(amount)
             case "ct":
                 guard let value = Int(parts[1]) else { return nil }
                 self = .kelvin(value)
@@ -167,6 +173,7 @@ enum LightAction: Hashable, Sendable {
         case .dim: "gedimmt"
         case .step(let count): count > 0 ? "viel heller" : "viel dunkler"
         case .brightness(let value): "\(value) Prozent"
+        case .change(let amount): "um \(abs(amount)) Prozent \(amount > 0 ? "heller" : "dunkler")"
         case .warmWhite: "warmweiß"
         case .white: "weiß"
         case .coldWhite: "kaltweiß"
@@ -179,6 +186,12 @@ enum LightAction: Hashable, Sendable {
         case .custom: "Szene"
         case .effect(let name): name
         }
+    }
+
+    /// Wünsche, die eine ausgeschaltete Lampe nicht anmachen sollen.
+    var isOnlyDimming: Bool {
+        if case .change(let amount) = self { return amount < 0 }
+        return self == .dimmer
     }
 
     var spokenSynonyms: [String] {

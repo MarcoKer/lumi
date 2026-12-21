@@ -40,6 +40,16 @@ struct SpokenWish: Hashable {
     static let looks = PresetScene.allCases.map { SpokenWish(.preset($0)) } + NamedColor.allCases.map { SpokenWish(.color($0)) }
 
     static let others = LightAction.spoken.filter { action in !(basics + looks).contains { $0.actions == [action] } }.map(SpokenWish.init)
+
+    /// „Auf 30 Prozent“, „um 5 Prozent höher“. Andere Zahlen versteht „Frag Lumi“.
+    static let levels = stride(from: 10, through: 100, by: 10).map { SpokenWish("auf \($0) Prozent", .brightness($0)) }
+        + [5, 10, 20, 30].flatMap { amount in
+            [("höher", amount), ("niedriger", -amount), ("heller", amount), ("dunkler", -amount)].map { word, change in
+                SpokenWish("um \(amount) Prozent \(word)", .change(change))
+            }
+        }
+
+    static let power = [SpokenWish("an", .on), SpokenWish("aus", .off), SpokenWish("ein", .on)]
 }
 
 /// Siri erlaubt pro Satz nur eine Variable. Deshalb ist „im Wohnzimmer rot“ ein einziger Wert aus Raum und Wunsch.
@@ -98,7 +108,7 @@ struct LightCommandEntity: AppEntity {
         self.init(target: target, place: parts.count >= 4 ? (parts[3].isEmpty ? nil : parts[3]) : place, wish: wish)
     }
 
-    /// iOS lernt höchstens 1000 Sätze pro App. Bei vier Satzmustern bleibt so genug Luft für die übrigen Befehle.
+    /// iOS lernt höchstens 1000 Sätze pro App. Bei drei Satzmustern bleibt so genug Luft für die übrigen Befehle.
     static let limit = 232
 
     /// Das Wichtigste zuerst, damit bei vielen Räumen nur seltene Befehle wegfallen. Die versteht „Frag Lumi“ trotzdem.
@@ -127,6 +137,72 @@ struct LightCommandEntity: AppEntity {
         result += rooms(SpokenWish.chains) + rooms(SpokenWish.others) + rooms(SpokenWish.colorChains)
         result += everywhere(SpokenWish.chains) + everywhere(SpokenWish.others) + everywhere(SpokenWish.colorChains)
         return Array(result.prefix(limit))
+    }
+}
+
+/// Eigener Typ neben `LightCommandEntity`: So lernt iOS diese Sätze nur mit den Mustern, zu denen sie passen, und das spart Plätze.
+struct LevelCommandEntity: AppEntity {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Helligkeit"
+    static let defaultQuery = LevelCommandQuery()
+    static let limit = 104
+
+    let command: LightCommandEntity
+    var id: String { command.id }
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(command.title)", image: .init(systemName: "sun.max.fill")) }
+
+    static func all(in config: HomeConfig) -> [LevelCommandEntity] {
+        let commands = SpokenWish.levels.flatMap { wish in
+            config.rooms.map { LightCommandEntity(target: .room($0.id), place: $0.spokenPlace, wish: wish) } + [.init(target: .automatic, place: nil, wish: wish)]
+        }
+        return commands.prefix(limit).map(LevelCommandEntity.init)
+    }
+}
+
+struct LevelCommandQuery: EntityStringQuery {
+    func entities(for identifiers: [String]) async throws -> [LevelCommandEntity] {
+        try await LightCommandQuery().entities(for: identifiers).map(LevelCommandEntity.init)
+    }
+
+    func suggestedEntities() async throws -> [LevelCommandEntity] {
+        let levels = LevelCommandEntity.all(in: HomeStore.shared.loadConfig())
+        GoveeLog.note("Siri lernt Helligkeiten: \(levels.count)")
+        return levels
+    }
+
+    /// Auch Werte, die nicht in der Liste stehen, etwa „im Wohnzimmer um 7 Prozent höher“.
+    func entities(matching string: String) async throws -> [LevelCommandEntity] {
+        try await LightCommandQuery().entities(matching: string).map(LevelCommandEntity.init)
+    }
+}
+
+/// „Schalte das Licht im Wohnzimmer aus“: Dieses Muster passt nur zu an und aus.
+struct PowerCommandEntity: AppEntity {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "An oder aus"
+    static let defaultQuery = PowerCommandQuery()
+    static let limit = 36
+
+    let command: LightCommandEntity
+    var id: String { command.id }
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(command.title)", image: .init(systemName: "power")) }
+
+    static func all(in config: HomeConfig) -> [PowerCommandEntity] {
+        let commands = SpokenWish.power.flatMap { wish in
+            [.init(target: .automatic, place: nil, wish: wish), .init(target: .all, place: "überall", wish: wish)]
+                + config.rooms.map { LightCommandEntity(target: .room($0.id), place: $0.spokenPlace, wish: wish) }
+        }
+        return commands.prefix(limit).map(PowerCommandEntity.init)
+    }
+}
+
+struct PowerCommandQuery: EntityStringQuery {
+    func entities(for identifiers: [String]) async throws -> [PowerCommandEntity] {
+        try await LightCommandQuery().entities(for: identifiers).map(PowerCommandEntity.init)
+    }
+
+    func suggestedEntities() async throws -> [PowerCommandEntity] { PowerCommandEntity.all(in: HomeStore.shared.loadConfig()) }
+
+    func entities(matching string: String) async throws -> [PowerCommandEntity] {
+        try await LightCommandQuery().entities(matching: string).map(PowerCommandEntity.init)
     }
 }
 
@@ -165,11 +241,35 @@ struct LightCommandIntent: AppIntent {
     init() {}
     init(_ action: LightAction) { command = LightCommandEntity(target: .automatic, place: nil, wish: SpokenWish(action)) }
 
-    func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard !command.commands.isEmpty else { throw LightError.nothingFound }
-        GoveeLog.note("Siri: „\(command.title)“")
-        return .result(dialog: "\(try await SiriRunner.run(command.commands))")
-    }
+    func perform() async throws -> some IntentResult & ProvidesDialog { .result(dialog: "\(try await SiriRunner.run(command))") }
+}
+
+/// „Mach das Licht im Wohnzimmer auf 30 Prozent“, „… um 5 Prozent höher“
+struct SetLevelIntent: AppIntent {
+    static let title: LocalizedStringResource = "Helligkeit einstellen"
+    static let description = IntentDescription("Stellt die Helligkeit auf einen Wert oder ändert sie um ein paar Prozent.")
+    static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+
+    @Parameter(title: "Helligkeit", requestValueDialog: "Wie hell soll es sein?")
+    var level: LevelCommandEntity
+
+    static var parameterSummary: some ParameterSummary { Summary("Licht: \(\.$level)") }
+
+    func perform() async throws -> some IntentResult & ProvidesDialog { .result(dialog: "\(try await SiriRunner.run(level.command))") }
+}
+
+/// „Schalte das Licht im Wohnzimmer aus“
+struct SwitchLightIntent: AppIntent {
+    static let title: LocalizedStringResource = "Licht schalten"
+    static let description = IntentDescription("Schaltet das Licht in einem Raum oder überall an oder aus.")
+    static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+
+    @Parameter(title: "Befehl", requestValueDialog: "An oder aus?")
+    var power: PowerCommandEntity
+
+    static var parameterSummary: some ParameterSummary { Summary("Licht: \(\.$power)") }
+
+    func perform() async throws -> some IntentResult & ProvidesDialog { .result(dialog: "\(try await SiriRunner.run(power.command))") }
 }
 
 /// Ein Raum, wie Siri ihn hört. Getrennt vom Widget: Dort darf der erste Raum als Standard einspringen,
@@ -316,6 +416,12 @@ enum SiriRunner {
         }
     }
 
+    static func run(_ command: LightCommandEntity) async throws -> String {
+        guard !command.commands.isEmpty else { throw LightError.nothingFound }
+        GoveeLog.note("Siri: „\(command.title)“")
+        return try await run(command.commands)
+    }
+
     static func run(_ commands: [CommandParser.Result]) async throws -> String {
         try await finishing { try await execute(commands) }
     }
@@ -364,10 +470,21 @@ struct LumiShortcuts: AppShortcutsProvider {
                 "\(.applicationName) \(\.$command)",
                 "Mach \(.applicationName) \(\.$command)",
                 "Mach das \(.applicationName) \(\.$command)",
-                "Schalte das \(.applicationName) \(\.$command)",
             ],
             shortTitle: "Licht steuern",
             systemImageName: "lightbulb.fill"
+        )
+        AppShortcut(
+            intent: SetLevelIntent(),
+            phrases: ["Mach das \(.applicationName) \(\.$level)", "\(.applicationName) \(\.$level)"],
+            shortTitle: "Helligkeit",
+            systemImageName: "sun.max.fill"
+        )
+        AppShortcut(
+            intent: SwitchLightIntent(),
+            phrases: ["Schalte das \(.applicationName) \(\.$power)"],
+            shortTitle: "An und aus",
+            systemImageName: "power"
         )
         AppShortcut(
             intent: DimRoomIntent(),

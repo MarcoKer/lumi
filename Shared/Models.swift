@@ -219,6 +219,13 @@ struct HomeConfig: Codable, Hashable, Sendable {
         merge(bulbs: bulbs)
     }
 
+    /// Leere Namen ändern nichts.
+    mutating func rename(lampID: UUID, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let index = lamps.firstIndex(where: { $0.id == lampID }) else { return }
+        lamps[index].name = name
+    }
+
     mutating func add(plug: Bulb, to roomID: UUID?) {
         guard !bulbs.contains(where: { $0.id == plug.id }) else { return }
         bulbs.append(plug)

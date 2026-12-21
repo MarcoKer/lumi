@@ -4,6 +4,7 @@ struct LightDetailView: View {
     @Environment(AppModel.self) private var model
     let target: LightTarget
     @State private var pokedAt: Date?
+    @State private var renamedLamp: Lamp?
 
     private static let swatches: [LightAction] =
         [.warmWhite, .white] + NamedColor.allCases.map(LightAction.color)
@@ -33,8 +34,12 @@ struct LightDetailView: View {
         .navigationTitle(model.config.name(of: target))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if case .lamp(let id) = target {
+                ToolbarItem(placement: .topBarTrailing) { Button("Umbenennen", systemImage: "pencil") { renamedLamp = model.config.lamp(id) } }
+            }
             if plug == nil { ToolbarItem(placement: .topBarTrailing) { TimerMenu(target: target) } }
         }
+        .renaming($renamedLamp)
         .task { if plug == nil { await model.loadEffects(for: target) } }
     }
 

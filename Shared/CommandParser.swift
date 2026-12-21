@@ -210,7 +210,9 @@ private struct Words {
     }
 
     private var isOff: Bool {
-        has("aus", "ausschalten", "ausmachen", "ausknipsen", "ausgehen", "abschalten") || words.last == "ab" || starts("lösch", "deaktivier")
+        has("aus", "ausschalten", "ausmachen", "ausknipsen", "ausgehen", "abschalten") || starts("lösch", "deaktivier")
+            // „Schalt ab“, aber nicht „senk das Licht um 10 Prozent ab“.
+            || words.last == "ab" && !starts("senk", "dunkl", "dimm", "schwäch")
     }
 
     private var isOn: Bool {
@@ -224,7 +226,30 @@ private struct Words {
 
     // MARK: Helligkeit
 
+    /// „Um 5 Prozent höher“, „10 Prozent dunkler“, „um zehn runter“. Mit „auf“ ist der Wert fest.
+    /// - Returns: Wie viel heller oder dunkler, 0 wenn nach „um“ keine Richtung kommt, `nil` ohne relativen Wert.
+    private func change() -> Int? {
+        let percent = words.firstIndex { $0.hasPrefix("prozent") }
+        let by = words.indices.dropLast().first { words[$0] == "um" && Self.number(words[$0 + 1]) != nil }
+        guard let index = percent.map({ $0 - 1 }) ?? by.map({ $0 + 1 }), index >= 0, let amount = Self.number(words[index]) else { return nil }
+        if percent == nil, index + 1 < words.count, ["uhr", "minut", "stund"].contains(where: { words[index + 1].hasPrefix($0) }) { return nil }
+        // „um etwa 10 Prozent“: Das nähere Wort zählt.
+        let kind = words[..<index].suffix(3).last { ["um", "auf"].contains($0) }
+        guard kind != "auf" else { return nil }
+        if starts("dunkl", "niedrig", "tiefer", "schwäch", "verringer", "reduzier", "senk", "runter", "herunter", "abdunkel") || has("weniger", "minus") {
+            return -amount
+        }
+        let dims = starts("dimm", "abdimm")
+        if starts("heller", "höher", "stärker", "erhöh", "steiger", "aufhell", "heb", "anheb", "hoch", "rauf", "herauf") || has("plus") || has("mehr") && !dims {
+            return amount
+        }
+        // „20 Prozent dimmen“ ohne „um“ meint eher 20 Prozent Helligkeit.
+        guard kind == "um" else { return nil }
+        return dims ? -amount : 0
+    }
+
     private func brightness() -> LightAction? {
+        if let change = change() { return change == 0 ? nil : .change(min(max(change, -100), 100)) }
         if let index = words.firstIndex(of: "prozent"), index > 0, let value = Self.number(words[index - 1]) { return level(value) }
         // „auf 30“, aber nicht „auf 30 Minuten“ oder „auf 3000 Kelvin“
         for index in words.indices.dropLast() where words[index] == "auf" {
@@ -250,10 +275,10 @@ private struct Words {
             if has("dunkel", "schwach", "düster", "finster") { return isStrong ? .step(3) : .brighter }
             if has("hell", "grell", "stark") { return isStrong ? .step(-3) : .dim }
         }
-        if starts("heller", "aufhell", "erhell", "stärker") || says("mehr licht") || has("rauf", "hoch", "hochdrehen") {
+        if starts("heller", "aufhell", "erhell", "stärker", "höher", "erhöh") || says("mehr licht") || has("rauf", "hoch", "hochdrehen") {
             return isStrong ? .step(3) : .brighter
         }
-        if starts("dunkler", "abdunkel", "schwächer") || says("weniger licht", "weniger hell", "nicht so hell") || has("runter", "runterdrehen") && !starts("dimm") {
+        if starts("dunkler", "abdunkel", "schwächer", "niedriger", "senk", "verringer", "reduzier") || says("weniger licht", "weniger hell", "nicht so hell") || has("runter", "runterdrehen") && !starts("dimm") {
             return isStrong ? .step(-3) : .dimmer
         }
         if starts("dimm", "gedimm", "runterdimm", "abdimm", "gedämpf", "dämpf", "schummrig", "schumm") { return isSlight ? .dimmer : .dim }
