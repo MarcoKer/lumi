@@ -135,3 +135,7 @@ Widget und Siri, `App` die Oberfläche, `Widgets` die Widgets, `Watch` die Uhr-A
 Alle Befehle laufen durch `LightQueue`: pro Birne ist immer nur einer unterwegs, und der neueste gewinnt. `GoveeLAN` ist der
 schnelle Weg im WLAN, `GoveeClient` die Cloud,
 `HomeKitPlugs` die Steckdosen aus Apple Home. Aufwachlicht und Einschlaf-Timer übergeben ihre Befehle vorab an iOS.
+
+## Lizenz
+
+[MIT](LICENSE)

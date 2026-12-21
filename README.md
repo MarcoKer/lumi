@@ -81,3 +81,7 @@ testing with other lamps. Please leave API keys and device IDs out of issues and
 
 Lumi started as a private app for two people and one flat. It is built with the help of
 [Claude Code](https://claude.com/claude-code). Lumi is not affiliated with Govee or Apple.
+
+## License
+
+[MIT](LICENSE)
