@@ -102,19 +102,24 @@ enum Fade {
         return steps
     }
 
+    /// Warmes Gelb für Abschnitte, die nur Farben kennen; etwa wie 2700 Kelvin.
+    static let warmYellow = 0xFFA657
+    /// Dasselbe Gelb, nur glimmend.
+    static let glow = ColorMath.mix(0, warmYellow, 0.35)
+
     /// Stehlampen mit Abschnitten gehen nicht auf einmal an, sondern füllen sich langsam von unten nach oben.
     ///
-    /// Es beginnt ganz dunkel: ein Abschnitt bei 1 Prozent. Jeder neue Abschnitt glimmt erst und leuchtet
-    /// einen Schritt später voll, und die Gesamthelligkeit steigt nebenher bis zur Zielhelligkeit.
+    /// Es beginnt ganz dunkel: die Lampe bei 1 Prozent, alle Abschnitte schwarz. Jeder neue Abschnitt glimmt erst
+    /// und leuchtet einen Schritt später voll, die Gesamthelligkeit steigt nebenher bis zur Zielhelligkeit.
+    /// Ein Weißton-Befehl für die ganze Lampe würde die Abschnitte wieder gleichschalten, darum nur Farben.
     private static func fill(_ bulb: Bulb, from start: TimeInterval, to end: TimeInterval, peak: Int) -> [FadeStep] {
         let segments = bulb.segments ?? 0
-        // Erst alle Abschnitte dunkel, dann an: So blitzt beim Einschalten nichts auf.
-        var steps = self.segments(0..<segments, brightness: 0, of: bulb, at: start)
+        // Erst 1 Prozent: Jeder Befehl schaltet die Lampe ein, dieser wenigstens dunkel. Dann alle Abschnitte schwarz.
+        var steps: [FadeStep] = [.init(delay: start, bulb: bulb, command: .brightness(1))]
         steps.append(.init(delay: start + 2, bulb: bulb, command: .power(true)))
-        steps.append(.init(delay: start + 4, bulb: bulb, command: .brightness(1)))
-        if bulb.supportsKelvin { steps.append(.init(delay: start + 6, bulb: bulb, command: .kelvin(bulb.clampKelvin(2700)))) }
+        steps += self.segments(0..<segments, rgb: 0, of: bulb, at: start + 4)
         let span = end - start - 8
-        guard span > 8 else { return steps + self.segments(0..<segments, brightness: 100, of: bulb, at: end) }
+        guard span > 8 else { return steps + self.segments(0..<segments, rgb: warmYellow, of: bulb, at: end) }
 
         // Morgens ein Abschnitt nach dem anderen, erst glimmend. Im kurzen Probelauf mehrere auf einmal und
         // ohne Glimmen, sonst werden es zu viele Befehle für Govee.
@@ -128,10 +133,10 @@ enum Fade {
             guard upper > lit else { continue }
             let time = start + 8 + span * Double(step) / slots
             if isLong {
-                steps += self.segments(lit..<upper, brightness: 35, of: bulb, at: time)
-                steps += self.segments(lit..<upper, brightness: 100, of: bulb, at: start + 8 + span * Double(step + 1) / slots)
+                steps += self.segments(lit..<upper, rgb: glow, of: bulb, at: time)
+                steps += self.segments(lit..<upper, rgb: warmYellow, of: bulb, at: start + 8 + span * Double(step + 1) / slots)
             } else {
-                steps += self.segments(lit..<upper, brightness: 100, of: bulb, at: time)
+                steps += self.segments(lit..<upper, rgb: warmYellow, of: bulb, at: time)
             }
             lit = upper
         }
@@ -147,16 +152,16 @@ enum Fade {
     }
 
     /// Abschnittsbefehle in Portionen zu höchstens 7, kurz nacheinander.
-    private static func segments(_ range: Range<Int>, brightness: Int, of bulb: Bulb, at time: TimeInterval) -> [FadeStep] {
+    private static func segments(_ range: Range<Int>, rgb: Int, of bulb: Bulb, at time: TimeInterval) -> [FadeStep] {
         stride(from: range.lowerBound, to: range.upperBound, by: 7).enumerated().map { index, lower in
             .init(delay: time + Double(index) * 0.5, bulb: bulb,
-                  command: .segments(Array(lower..<min(lower + 7, range.upperBound)), brightness: brightness))
+                  command: .segments(Array(lower..<min(lower + 7, range.upperBound)), rgb: rgb))
         }
     }
 
-    /// Alle Abschnitte wieder an, nachdem ein Verlauf abgebrochen wurde.
+    /// Alle Abschnitte wieder gleich, nachdem ein Verlauf abgebrochen wurde.
     static func allSegmentsOn(_ bulb: Bulb) -> [BulbCommand] {
-        segments(0..<(bulb.segments ?? 0), brightness: 100, of: bulb, at: 0).map(\.command)
+        segments(0..<(bulb.segments ?? 0), rgb: warmYellow, of: bulb, at: 0).map(\.command)
     }
 
     // MARK: Einschlafen

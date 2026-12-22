@@ -6,8 +6,9 @@ enum BulbCommand: Hashable, Sendable {
     case rgb(Int)
     case kelvin(Int)
     case effect(LightEffect)
-    /// Helligkeit einzelner Abschnitte, 0 bis 100. Govee nimmt höchstens 7 Abschnitte auf einmal.
-    case segments([Int], brightness: Int)
+    /// Farbe einzelner Abschnitte, 0 ist schwarz. Govee nimmt höchstens 7 Abschnitte auf einmal.
+    /// Die Helligkeit je Abschnitt hat die H6076 ignoriert, die Farbe nimmt sie.
+    case segments([Int], rgb: Int)
 
     func apply(to state: inout BulbState) {
         switch self {

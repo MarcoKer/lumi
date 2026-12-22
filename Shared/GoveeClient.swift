@@ -57,9 +57,9 @@ struct GoveeClient: LightBackend {
         case .effect(let effect):
             ["type": "devices.capabilities.dynamic_scene", "instance": "lightScene",
              "value": ["paramId": effect.paramID, "id": effect.id]]
-        case .segments(let indices, let brightness):
-            ["type": "devices.capabilities.segment_color_setting", "instance": "segmentedBrightness",
-             "value": ["segment": indices, "brightness": brightness]]
+        case .segments(let indices, let rgb):
+            ["type": "devices.capabilities.segment_color_setting", "instance": "segmentedColorRgb",
+             "value": ["segment": indices, "rgb": rgb]]
         }
         return try makeRequest("device/control", method: "POST", body: payload(for: bulb, capability: capability))
     }
@@ -179,7 +179,7 @@ private struct RemoteDevice: Decodable {
         guard type == "devices.types.light" || (type == nil && (brightness ?? color) != nil) else { return nil }
         let range = capability("colorTemperatureK")?.parameters?.range
         // „segment“ zählt von 0 bis zum letzten Abschnitt.
-        let segmentRange = capability("segmentedBrightness")?.parameters?.fields?.compactMap(\.value)
+        let segmentRange = capability("segmentedColorRgb")?.parameters?.fields?.compactMap(\.value)
             .first { $0.fieldName == "segment" }?.elementRange
         let fallback = "\(sku) \(device.suffix(5))"
         return Bulb(
