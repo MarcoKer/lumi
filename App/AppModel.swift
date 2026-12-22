@@ -19,6 +19,8 @@ final class AppModel {
     /// Stand des Zeitplans für die Steckdose bei der Home-Zentrale.
     private(set) var plugHub: HomeKitPlugs.HubState?
     private(set) var plugProblem: String?
+    /// Was beim Probelauf des Aufwachlichts zu beachten ist, etwa Lampen, die gerade offline sind.
+    private(set) var trialNote: String?
     /// Läuft gerade ein Abgleich mit der Home-Zentrale, wartet der nächste darauf.
     private var plugSyncTask: Task<Void, Never>?
     /// Zählt hoch bei jedem gesendeten Herz, für die Animation.
@@ -471,10 +473,13 @@ final class AppModel {
                 let offline = bulbs.filter { states[$0.id]?.isOnline == false }.count
                 let place = config.name(of: target)
                 if offline == bulbs.count {
+                    trialNote = "„\(place)“ ist gerade nicht erreichbar, die Befehle kommen so nicht an."
                     showNotice("Probelauf geplant, aber „\(place)“ ist gerade nicht erreichbar. Die Befehle kommen so nicht an.")
                 } else if offline > 0 {
+                    trialNote = "\(offline) von \(bulbs.count) Lampen in „\(place)“ sind gerade nicht erreichbar."
                     showNotice("Probelauf: „\(place)“ wird in 10 Sekunden 2 Minuten lang hell. \(offline) von \(bulbs.count) Lampen sind gerade nicht erreichbar.", symbol: "sunrise")
                 } else {
+                    trialNote = nil
                     showNotice("Probelauf: „\(place)“ wird in 10 Sekunden 2 Minuten lang hell.", symbol: "sunrise")
                 }
             } catch { show(error) }

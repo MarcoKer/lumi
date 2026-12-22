@@ -9,8 +9,12 @@ struct Bulb: Codable, Hashable, Identifiable, Sendable {
     var supportsColor = true
     var kelvinMin: Int? = 2700
     var kelvinMax: Int? = 6500
+    /// Zahl der einzeln schaltbaren Abschnitte, etwa bei Stehlampen von unten nach oben. Fehlt bei einfachen Birnen.
+    var segments: Int?
 
     var supportsKelvin: Bool { kelvinMin != nil && kelvinMax != nil }
+    /// Abschnitte, die sich nacheinander einschalten lassen.
+    var fillsBySegments: Bool { (segments ?? 0) >= 5 }
 
     private static let plugPrefix = "homekit:"
 

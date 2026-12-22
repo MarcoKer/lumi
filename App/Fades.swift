@@ -31,6 +31,11 @@ enum Fades {
         let others = fading.filter { bulb in !off.contains { $0.id == bulb.id } }
         if !others.isEmpty { _ = try? await controller.refreshStates(of: others) }
         await SleepScheduler.refit(bulbIDs, store: store, isForeground: await isAppOpen())
+        // Ein abgebrochener Aufgang lässt bei Stehlampen Abschnitte dunkel. Danach soll die Lampe ganz leuchten.
+        let partial = config.bulbs.filter { bulb in bulbIDs.contains(bulb.id) && bulb.fillsBySegments && !off.contains { $0.id == bulb.id } }
+        if !partial.isEmpty {
+            try? await controller.execute(LightPlan(steps: partial.map { .init(bulb: $0, commands: Fade.allSegmentsOn($0)) }))
+        }
 
         guard !off.isEmpty else { return }
         // Ein Schritt, der schon unterwegs war, kann die Lampe noch einmal eingeschaltet haben.

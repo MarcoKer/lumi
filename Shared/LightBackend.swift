@@ -6,6 +6,8 @@ enum BulbCommand: Hashable, Sendable {
     case rgb(Int)
     case kelvin(Int)
     case effect(LightEffect)
+    /// Helligkeit einzelner Abschnitte, 0 bis 100. Govee nimmt höchstens 7 Abschnitte auf einmal.
+    case segments([Int], brightness: Int)
 
     func apply(to state: inout BulbState) {
         switch self {
@@ -14,6 +16,7 @@ enum BulbCommand: Hashable, Sendable {
         case .rgb(let value): state.rgb = value; state.kelvin = nil; state.effect = nil
         case .kelvin(let value): state.kelvin = value; state.rgb = nil; state.effect = nil
         case .effect(let effect): state.effect = effect.name; state.kelvin = nil; state.rgb = nil
+        case .segments: break
         }
     }
 }

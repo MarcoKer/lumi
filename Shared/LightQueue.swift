@@ -257,6 +257,7 @@ final class LightQueue: Sendable {
         return all.filter { $0 == .power(true) }
             + all.filter { $0.kind == .tone }
             + all.filter { $0.kind == .brightness }
+            + all.filter { $0.kind == .segments }
             + all.filter { $0 == .power(false) }
     }
 
@@ -276,7 +277,7 @@ final class LightQueue: Sendable {
 }
 
 extension BulbCommand {
-    enum Kind { case power, tone, brightness }
+    enum Kind { case power, tone, brightness, segments }
 
     /// Befehle derselben Art ersetzen einander.
     var kind: Kind {
@@ -284,6 +285,7 @@ extension BulbCommand {
         case .power: .power
         case .rgb, .kelvin, .effect: .tone
         case .brightness: .brightness
+        case .segments: .segments
         }
     }
 }

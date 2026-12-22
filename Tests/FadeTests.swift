@@ -75,6 +75,34 @@ struct FadeTests {
         #expect(litHalfway == Set([fixture[0].id, fixture[1].id, fixture[2].id, floorLamp[0].id]))
     }
 
+    /// Eine Stehlampe mit Abschnitten geht nicht auf einmal an, sondern füllt sich von unten nach oben.
+    @Test func segmentedLampFillsFromTheBottom() throws {
+        var lamp = DemoBackend.bulbs[3]
+        lamp.segments = 15
+        let steps = Fade.sunrise(for: [lamp], duration: 1200)
+        func lit(_ steps: [FadeStep], _ brightness: Int) -> [[Int]] {
+            steps.compactMap { if case .segments(let s, let b) = $0.command, b == brightness { s } else { nil } }
+        }
+        // Zuerst alles dunkel, in Portionen zu höchstens 7, dann erst an: kein Aufblitzen.
+        let dark = lit(Array(steps.prefix(3)), 0)
+        #expect(dark.flatMap { $0 }.sorted() == Array(0..<15) && dark.allSatisfy { $0.count <= 7 })
+        #expect(try #require(steps.first { $0.command == .power(true) }).delay >= 2)
+        // Von unten nach oben, Abschnitt für Abschnitt, bis zum Ende alle.
+        let fills = steps.filter { if case .segments(_, 100) = $0.command { true } else { false } }
+        #expect(lit(fills, 100).flatMap { $0 } == Array(0..<15))
+        #expect(fills.count == 15 && fills.last?.delay == 1200)
+        #expect(zip(fills, fills.dropFirst()).allSatisfy { $1.delay - $0.delay >= 24 })
+        // Die Helligkeit bleibt bei der Zielhelligkeit, kein Farbverlauf.
+        let levels = steps.compactMap { if case .brightness(let v) = $0.command { v } else { nil } }
+        #expect(levels == [5, 10])
+        #expect(!steps.contains { if case .rgb = $0.command { true } else { false } })
+        // Kurzer Probelauf: weniger Schritte, am Ende trotzdem alles an.
+        let trial = Fade.sunrise(for: [lamp], duration: 120)
+        let trialFills = lit(trial.filter { if case .segments(_, 100) = $0.command { true } else { false } }, 100)
+        #expect(trialFills.count < 15 && trialFills.flatMap { $0 } == Array(0..<15))
+        #expect(Fade.allSegmentsOn(lamp).count == 3)
+    }
+
     @Test(arguments: [900.0, 1800, 3600]) func sunsetIsSmooth(duration: Double) {
         for level in [100, 60, 25] {
             let state = BulbState(isOn: true, brightness: level, kelvin: 4000)

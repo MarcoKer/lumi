@@ -170,17 +170,23 @@ enum WakeUpScheduler {
         try await gate.run {
             for task in await openTasks() where task.fadeLabel.hasPrefix(trialPrefix) { task.cancel() }
             let start = Date.now.addingTimeInterval(10)
-            trialEnd.withLock { $0 = start.addingTimeInterval(130) }
+            trialEndStore.withLock { $0 = start.addingTimeInterval(130) }
             let steps = Fade.sunrise(for: config.lightGroups(for: target), duration: 120, peak: store.loadWakeUp().peak)
             try schedule(steps, from: start,
                          label: "\(trialPrefix)\(Int(start.timeIntervalSince1970))-\(UUID().uuidString)", apiKey: key)
         }
     }
 
-    private static let trialEnd = OSAllocatedUnfairLock(initialState: Date.distantPast)
+    private static let trialEndStore = OSAllocatedUnfairLock(initialState: Date.distantPast)
+
+    /// Ende des laufenden Probelaufs, sonst nil. Er beginnt 120 Sekunden davor.
+    static var trialEnd: Date? {
+        let end = trialEndStore.withLock { $0 }
+        return end > .now ? end : nil
+    }
 
     /// Läuft gerade ein Probelauf?
-    static var isTrialRunning: Bool { trialEnd.withLock { $0 > .now } }
+    static var isTrialRunning: Bool { trialEnd != nil }
 
     /// Beendet einen laufenden Sonnenaufgang für einzelne Birnen, weil jemand sie selbst geschaltet hat.
     /// - Returns: Ob gerade einer lief.

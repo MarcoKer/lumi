@@ -150,13 +150,48 @@ private struct WakeUpSection: View {
                 Picker("Hell bis", selection: Binding(get: { alarm.peak }, set: { p in model.updateWakeUp { $0.brightness = p } })) {
                     ForEach([5, 10, 15, 20, 30, 50, 100], id: \.self) { Text("\($0) %").tag($0) }
                 }
-                Button("Probelauf: in 10 Sekunden, 2 Minuten lang") { model.trialWakeUp() }
+                TrialRow()
             }
         } header: {
             Text("Aufwachlicht")
         } footer: {
             Text("Wird in kleinen Schritten gleichmäßig hell, in warmem Gelb wie bei „Alltag“. Hat eine Leuchte mehrere Birnen, geht zuerst eine an, die übrigen kommen nach und nach dazu. Schaltest du die Lampe selbst, endet der Verlauf. iOS schickt die Befehle, auch bei gesperrtem iPhone. Lumi dafür nicht im App-Umschalter wegwischen.")
         }
+    }
+}
+
+/// Der Probelauf-Knopf zeigt, dass er gedrückt wurde, und zählt dann mit.
+private struct TrialRow: View {
+    @Environment(AppModel.self) private var model
+    @State private var taps = 0
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            if let end = WakeUpScheduler.trialEnd {
+                // Der Verlauf dauert 120 Sekunden, danach bleiben 10 Sekunden Reserve.
+                let start = end.addingTimeInterval(-130), finish = end.addingTimeInterval(-10)
+                VStack(alignment: .leading, spacing: 4) {
+                    if context.date < start {
+                        Label("Probelauf beginnt in \(Int(start.timeIntervalSince(context.date).rounded(.up))) Sekunden", systemImage: "sunrise")
+                    } else {
+                        Label("Probelauf läuft, noch \(Self.remaining(finish.timeIntervalSince(context.date)))", systemImage: "sunrise.fill")
+                    }
+                    if let note = model.trialNote { Text(note).font(.footnote) }
+                }
+                .foregroundStyle(.orange)
+            } else {
+                Button("Probelauf: in 10 Sekunden, 2 Minuten lang") {
+                    taps += 1
+                    model.trialWakeUp()
+                }
+            }
+        }
+        .sensoryFeedback(.impact, trigger: taps)
+    }
+
+    private static func remaining(_ seconds: TimeInterval) -> String {
+        let total = max(0, Int(seconds.rounded()))
+        return total >= 60 ? String(format: "%d:%02d Minuten", total / 60, total % 60) : "\(total) Sekunden"
     }
 }
 

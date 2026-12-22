@@ -25,7 +25,8 @@ when the light goes on.
   language model, if the iPhone has one.
 - **Siri, widgets and Control Center.** Switch rooms from the Home Screen, the Lock Screen or by voice.
 - **Wake-up light and sleep timer.** The light changes in many tiny steps: warm yellow rising evenly to a chosen level (10 % by
-  default) in the morning, one bulb of a fixture first and the others joining one by one, and down to 1 % at night. It can follow the alarms in Apple's Clock app through a shortcut. The steps are handed to iOS in advance and
+  default) in the morning, one bulb of a fixture first and the others joining one by one, floor lamps with addressable
+  segments filling up from the bottom, and down to 1 % at night. It can follow the alarms in Apple's Clock app through a shortcut. The steps are handed to iOS in advance and
   run while the phone is locked. Switching a lamp yourself always wins.
 - **Coffee before the alarm.** A smart plug from Apple Home switches on a few minutes before the wake-up light and off again later. The schedule lives on your Home hub, so it runs without the iPhone.
 - **Two iPhones.** Hand the setup over once by AirDrop; a shared iCloud Drive folder you pick in Settings then keeps rooms, names and moods in sync on both phones, no paid developer account needed. While the app is open it polls the lamps over Wi-Fi every few seconds, so sliders and colours follow what the other person does.

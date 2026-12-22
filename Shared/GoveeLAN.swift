@@ -32,7 +32,7 @@ final class GoveeLAN: @unchecked Sendable {
             case .kelvin(let value): abs(kelvin - value) <= 100
             case .rgb(let value):
                 kelvin == 0 && [16, 8, 0].allSatisfy { abs((rgb >> $0 & 0xFF) - (value >> $0 & 0xFF)) <= 4 }
-            case .effect: true
+            case .effect, .segments: true
             }
         }
     }
@@ -257,7 +257,7 @@ final class GoveeLAN: @unchecked Sendable {
             return json(["msg": ["cmd": "colorwc", "data": ["color": color, "colorTemInKelvin": 0]]])
         case .kelvin(let value):
             return json(["msg": ["cmd": "colorwc", "data": ["color": ["r": 0, "g": 0, "b": 0], "colorTemInKelvin": value]]])
-        case .effect:
+        case .effect, .segments:
             return nil
         }
     }

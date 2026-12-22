@@ -59,6 +59,7 @@ enum Fade {
     }
 
     private static func rise(_ bulb: Bulb, from start: TimeInterval, to end: TimeInterval, peak: Int, coarsest: TimeInterval) -> [FadeStep] {
+        if bulb.fillsBySegments { return fill(bulb, from: start, to: end, peak: peak) }
         var steps: [FadeStep] = []
         if bulb.supportsBrightness {
             // Kein Einschalten vorweg: Damit ginge die Lampe erst mit ihrer alten Helligkeit an und würde kurz blitzen.
@@ -91,6 +92,45 @@ enum Fade {
         }
         if level < peak { steps.append(.init(delay: end, bulb: bulb, command: .brightness(peak))) }
         return steps
+    }
+
+    /// Stehlampen mit Abschnitten gehen nicht auf einmal an, sondern füllen sich von unten nach oben.
+    private static func fill(_ bulb: Bulb, from start: TimeInterval, to end: TimeInterval, peak: Int) -> [FadeStep] {
+        let segments = bulb.segments ?? 0
+        // Erst alle Abschnitte dunkel, dann an: So blitzt beim Einschalten nichts auf.
+        var steps = self.segments(0..<segments, brightness: 0, of: bulb, at: start)
+        steps.append(.init(delay: start + 2, bulb: bulb, command: .power(true)))
+        steps.append(.init(delay: start + 4, bulb: bulb, command: .brightness(max(1, peak / 2))))
+        if bulb.supportsKelvin { steps.append(.init(delay: start + 6, bulb: bulb, command: .kelvin(bulb.clampKelvin(2700)))) }
+        let span = end - start - 8
+        guard span > 8 else { return steps + self.segments(0..<segments, brightness: 100, of: bulb, at: end) }
+
+        // Ein Abschnitt alle 24 Sekunden, bei kurzen Verläufen mehrere auf einmal, sonst wird es Govee zu viel.
+        let count = min(segments, max(1, Int(span / 24)))
+        let perStep = Int((Double(segments) / Double(count)).rounded(.up))
+        var lit = 0
+        for step in 1...count {
+            let upper = step == count ? segments : min(segments, lit + perStep)
+            guard upper > lit else { continue }
+            steps += self.segments(lit..<upper, brightness: 100, of: bulb, at: start + 8 + span * Double(step) / Double(count))
+            lit = upper
+        }
+        // Zur Hälfte die volle Zielhelligkeit, versetzt zu den Abschnitten.
+        if peak > 1 { steps.append(.init(delay: start + 8 + span / 2 + 1, bulb: bulb, command: .brightness(peak))) }
+        return steps
+    }
+
+    /// Abschnittsbefehle in Portionen zu höchstens 7, kurz nacheinander.
+    private static func segments(_ range: Range<Int>, brightness: Int, of bulb: Bulb, at time: TimeInterval) -> [FadeStep] {
+        stride(from: range.lowerBound, to: range.upperBound, by: 7).enumerated().map { index, lower in
+            .init(delay: time + Double(index) * 0.5, bulb: bulb,
+                  command: .segments(Array(lower..<min(lower + 7, range.upperBound)), brightness: brightness))
+        }
+    }
+
+    /// Alle Abschnitte wieder an, nachdem ein Verlauf abgebrochen wurde.
+    static func allSegmentsOn(_ bulb: Bulb) -> [BulbCommand] {
+        segments(0..<(bulb.segments ?? 0), brightness: 100, of: bulb, at: 0).map(\.command)
     }
 
     // MARK: Einschlafen
