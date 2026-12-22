@@ -1,0 +1,88 @@
+import Foundation
+
+/// Testkanal: Legt jemand `Library/Caches/debug-commands.json` in den App-Gruppen-Ordner, schickt Lumi beim
+/// Nach-vorn-Kommen die Befehle darin einzeln über die Govee-Cloud und protokolliert jede Antwort.
+/// So lässt sich an der echten Lampe ausprobieren, welche Befehle sie wirklich umsetzt.
+///
+/// Jeder Schritt: `{"bulb": "<Name oder ID>", "delay": 2, "power": true, "brightness": 20, "kelvin": 2700,
+/// "rgb": 16711680, "segments": [0, 1], "segmentBrightness": 0, "capability": {…roh wie bei Govee…}}`.
+/// Mit `segments` gilt `rgb` je Abschnitt, ohne `segments` für die ganze Lampe.
+enum DebugCommands {
+    static var url: URL { HomeStore.shared.directory.appending(path: "Library/Caches/debug-commands.json") }
+
+    nonisolated static func runIfPresent() async {
+        guard let data = try? Data(contentsOf: url) else { return }
+        try? FileManager.default.removeItem(at: url)
+        guard let key = KeychainStore.apiKey() else { return GoveeLog.note("Debug: kein API-Schlüssel") }
+        guard let steps = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else {
+            return GoveeLog.note("Debug: Datei nicht lesbar")
+        }
+        let config = HomeStore.shared.loadConfig()
+        let client = GoveeClient(apiKey: key)
+        GoveeLog.note("Debug: \(steps.count) Schritte")
+        for (index, step) in steps.enumerated() {
+            if let delay = step["delay"] as? Double, delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            if step["trial"] as? Bool == true {
+                let alarm = HomeStore.shared.loadWakeUp()
+                let target = alarm.targetID.flatMap(LightTarget.init(id:)) ?? config.heartTarget
+                do {
+                    try await WakeUpScheduler.trial(target: target)
+                    GoveeLog.note("Debug \(index + 1): Probelauf für „\(config.name(of: target))“ geplant")
+                } catch {
+                    GoveeLog.note("Debug \(index + 1): Probelauf nicht geplant → \(error.localizedDescription)")
+                }
+                continue
+            }
+            let name = step["bulb"] as? String ?? ""
+            guard let bulb = config.bulbs.first(where: { $0.id == name || $0.name == name }) else {
+                GoveeLog.note("Debug \(index + 1): Lampe „\(name)“ unbekannt")
+                continue
+            }
+            if step["state"] as? Bool == true {
+                if let state = try? await client.state(of: bulb) {
+                    GoveeLog.note("Debug \(index + 1) Zustand: an \(state.isOn.map(String.init) ?? "?"), Helligkeit \(state.brightness.map(String.init) ?? "?"), Farbe \(state.rgb.map { String(format: "%06X", $0) } ?? "-"), Kelvin \(state.kelvin.map(String.init) ?? "-")")
+                } else {
+                    GoveeLog.note("Debug \(index + 1) Zustand: keine Antwort")
+                }
+            }
+            for capability in capabilities(of: step) {
+                let text = (try? JSONSerialization.data(withJSONObject: capability)).flatMap { String(data: $0, encoding: .utf8) } ?? "?"
+                do {
+                    try await client.sendRaw(capability, to: bulb)
+                    GoveeLog.note("Debug \(index + 1) ok: \(text)")
+                } catch {
+                    GoveeLog.note("Debug \(index + 1) Fehler: \(text) → \(error.localizedDescription)")
+                }
+            }
+        }
+        GoveeLog.note("Debug: fertig")
+        GoveeLog.flush()
+    }
+
+    private static func capabilities(of step: [String: Any]) -> [[String: Any]] {
+        var list: [[String: Any]] = []
+        if let on = step["power"] as? Bool {
+            list.append(["type": "devices.capabilities.on_off", "instance": "powerSwitch", "value": on ? 1 : 0])
+        }
+        if let value = step["brightness"] as? Int {
+            list.append(["type": "devices.capabilities.range", "instance": "brightness", "value": value])
+        }
+        if let value = step["kelvin"] as? Int {
+            list.append(["type": "devices.capabilities.color_setting", "instance": "colorTemperatureK", "value": value])
+        }
+        if let segments = step["segments"] as? [Int] {
+            if let rgb = step["rgb"] as? Int {
+                list.append(["type": "devices.capabilities.segment_color_setting", "instance": "segmentedColorRgb",
+                             "value": ["segment": segments, "rgb": rgb]])
+            }
+            if let brightness = step["segmentBrightness"] as? Int {
+                list.append(["type": "devices.capabilities.segment_color_setting", "instance": "segmentedBrightness",
+                             "value": ["segment": segments, "brightness": brightness]])
+            }
+        } else if let rgb = step["rgb"] as? Int {
+            list.append(["type": "devices.capabilities.color_setting", "instance": "colorRgb", "value": rgb])
+        }
+        if let raw = step["capability"] as? [String: Any] { list.append(raw) }
+        return list
+    }
+}

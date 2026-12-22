@@ -17,6 +17,7 @@
 		151B168BF6E43A6D36FE4FAF /* SceneRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 127D6C95A1F8DBC12E57D256 /* SceneRow.swift */; };
 		15C327E7DCA464D5D72719B4 /* ClockLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3D063FA752E8304D6883C36 /* ClockLink.swift */; };
 		186C3FB2BA04945F8A6085CF /* Controls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D842FFA4629877076D05C47 /* Controls.swift */; };
+		1FA34764A10D57DC77A570DC /* DebugCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23BC34C7DC6896B067450116 /* DebugCommands.swift */; };
 		1FE941F74B137CF59069C5C7 /* CommandParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC09CD96BB299054004A7291 /* CommandParser.swift */; };
 		212B8538DD9A123C32BA75E8 /* LumiWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EA8CD0E3CF1281A609EE231 /* LumiWidgets.swift */; };
 		25E44FBB7DC19BA1CB8461A7 /* SceneMood.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60E4E5CBB3EBF5E0A0BBF7BF /* SceneMood.swift */; };
@@ -178,6 +179,7 @@
 		127D6C95A1F8DBC12E57D256 /* SceneRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneRow.swift; sourceTree = "<group>"; };
 		1401BDC81229230753E27831 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		1D842FFA4629877076D05C47 /* Controls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Controls.swift; sourceTree = "<group>"; };
+		23BC34C7DC6896B067450116 /* DebugCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugCommands.swift; sourceTree = "<group>"; };
 		29D5B8205D5F5608C2F460AB /* Lumi.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Lumi.entitlements; sourceTree = "<group>"; };
 		2EDAB6FCCADAFA5C1FB81140 /* PlugViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlugViews.swift; sourceTree = "<group>"; };
 		2F0C47B1A0BD49177723350D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -270,6 +272,7 @@
 			children = (
 				8BF3C1103D577982ACA0DE28 /* AppModel.swift */,
 				613B4CAAFE2D44B5D6A68D9C /* Assets.xcassets */,
+				23BC34C7DC6896B067450116 /* DebugCommands.swift */,
 				8964307A278E2ED2D3216817 /* Fades.swift */,
 				64D4A98D035B02686769883C /* FollowClockIntent.swift */,
 				E1A04418D8C4B627705EDD65 /* HomeKitPlugs.swift */,
@@ -532,6 +535,7 @@
 				5721F7286246B22A862DF43F /* ColorMath.swift in Sources */,
 				5C6D062440174ECD2C6791DC /* CommandParser.swift in Sources */,
 				186C3FB2BA04945F8A6085CF /* Controls.swift in Sources */,
+				1FA34764A10D57DC77A570DC /* DebugCommands.swift in Sources */,
 				483C18113C4450225D8D13A2 /* Fade.swift in Sources */,
 				F355E005BF61F78EBF95D8B9 /* Fades.swift in Sources */,
 				E06914F7C5269F4D2E2BFA4E /* FollowClockIntent.swift in Sources */,

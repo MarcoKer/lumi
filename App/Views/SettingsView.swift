@@ -382,6 +382,16 @@ private struct LampEditor: View {
                         ForEach(model.config.rooms) { Text($0.name).tag(UUID?.some($0.id)) }
                     }
                 }
+                if let reported = model.config.bulbs(of: lamp).compactMap(\.segments).max() {
+                    Section {
+                        Stepper("Abschnitte: \(lamp.segments ?? reported)", value: Binding(
+                            get: { lamp.segments ?? reported },
+                            set: { lamp.segments = $0 == reported ? nil : $0 }
+                        ), in: 2...reported)
+                    } footer: {
+                        Text("Govee meldet \(reported) einzeln schaltbare Abschnitte, oft hat die Lampe weniger. Beim Aufwachlicht geht ein Abschnitt nach dem anderen an, von unten nach oben; zählt beim Probelauf nach, wie viele es wirklich sind.")
+                    }
+                }
                 Section {
                     ForEach(model.config.lights) { bulb in
                         HStack {

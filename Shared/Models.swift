@@ -41,6 +41,8 @@ struct Lamp: Codable, Hashable, Identifiable, Sendable {
     var roomID: UUID?
     /// `false`, wenn „Raum aus“ und „Alles aus“ dieses Gerät in Ruhe lassen. Standard bei Steckdosen.
     var joinsRoom: Bool?
+    /// Echte Zahl der Abschnitte, wenn Govee mehr meldet, als die Lampe hat (die H6076 meldet 15, hat 7).
+    var segments: Int?
 }
 
 struct Room: Codable, Hashable, Identifiable, Sendable {
@@ -185,8 +187,15 @@ struct HomeConfig: Codable, Hashable, Sendable {
     }
 
     /// Die Birnen je Leuchte, Steckdosen ausgenommen. Leuchten ohne Birne fehlen.
+    /// Hat jemand die echte Zahl der Abschnitte eingetragen, gilt sie statt der Angabe von Govee.
     func lightGroups(for target: LightTarget) -> [[Bulb]] {
-        lamps(for: target).map { bulbs(of: $0).filter { !$0.isPlug } }.filter { !$0.isEmpty }
+        lamps(for: target).map { lamp in
+            bulbs(of: lamp).filter { !$0.isPlug }.map { bulb in
+                var bulb = bulb
+                if let count = lamp.segments, bulb.segments != nil { bulb.segments = count }
+                return bulb
+            }
+        }.filter { !$0.isEmpty }
     }
 
     /// Effekte, die mindestens eine Birne im Ziel beherrscht.

@@ -104,48 +104,50 @@ enum Fade {
 
     /// Warmes Gelb für Abschnitte, die nur Farben kennen; etwa wie 2700 Kelvin.
     static let warmYellow = 0xFFA657
-    /// Dasselbe Gelb, nur glimmend.
-    static let glow = ColorMath.mix(0, warmYellow, 0.35)
+    /// Echtes Schwarz (0) übergehen Govee-Lampen, fast Schwarz macht einen Abschnitt praktisch aus.
+    static let nearBlack = 0x010101
+    /// Stufen eines Abschnitts bis zum vollen Gelb: glimmen, halb, voll. Im kurzen Probelauf nur zwei.
+    /// Noch dunklere Stufen wirken auf der Lampe bläulich statt warm.
+    static func shades(long: Bool) -> [Int] {
+        (long ? [0.35, 0.65, 1.0] : [0.5, 1.0]).map { ColorMath.mix(nearBlack, warmYellow, $0) }
+    }
 
     /// Stehlampen mit Abschnitten gehen nicht auf einmal an, sondern füllen sich langsam von unten nach oben.
     ///
-    /// Es beginnt ganz dunkel: die Lampe bei 1 Prozent, alle Abschnitte schwarz. Jeder neue Abschnitt glimmt erst
-    /// und leuchtet einen Schritt später voll, die Gesamthelligkeit steigt nebenher bis zur Zielhelligkeit.
-    /// Ein Weißton-Befehl für die ganze Lampe würde die Abschnitte wieder gleichschalten, darum nur Farben.
+    /// Es beginnt ganz dunkel: die Lampe bei 1 Prozent, alle Abschnitte fast schwarz. Dann fährt der unterste
+    /// Abschnitt in Stufen hoch, danach der zweite und so weiter, bei der Zielhelligkeit der Lampe. Die
+    /// Helligkeit je Abschnitt ignoriert die Lampe, Farben nimmt sie, aber erst nach einer Farbe für die ganze
+    /// Lampe; ein Weißton-Befehl würde die Abschnitte wieder gleichschalten, darum gibt es keinen.
     private static func fill(_ bulb: Bulb, from start: TimeInterval, to end: TimeInterval, peak: Int) -> [FadeStep] {
         let segments = bulb.segments ?? 0
-        // Erst 1 Prozent: Jeder Befehl schaltet die Lampe ein, dieser wenigstens dunkel. Dann alle Abschnitte schwarz.
+        // Erst 1 Prozent: Jeder Befehl schaltet die Lampe ein, dieser wenigstens dunkel.
+        // Erst an, mit 1 Prozent: Eine Farbe nimmt die Lampe im Aus nicht an. Dann kurz Warmgelb für die ganze
+        // Lampe, denn aus dem Weißmodus heraus nimmt sie Fast-Schwarz nicht an, im Farbmodus schon. Dann
+        // Fast-Schwarz für alles: Das macht sie praktisch aus, und die Abschnitte lassen sich einzeln färben
+        // (sieben Abschnitte in einem Befehl nahm die H6076 nicht an). Das Dunkel zur Sicherheit zweimal.
         var steps: [FadeStep] = [.init(delay: start, bulb: bulb, command: .brightness(1))]
-        steps.append(.init(delay: start + 2, bulb: bulb, command: .power(true)))
-        steps += self.segments(0..<segments, rgb: 0, of: bulb, at: start + 4)
-        let span = end - start - 8
-        guard span > 8 else { return steps + self.segments(0..<segments, rgb: warmYellow, of: bulb, at: end) }
-
-        // Morgens ein Abschnitt nach dem anderen, erst glimmend. Im kurzen Probelauf mehrere auf einmal und
-        // ohne Glimmen, sonst werden es zu viele Befehle für Govee.
-        let isLong = span >= 600
-        let count = min(segments, max(1, Int(span / (isLong ? 24 : 12))))
-        let slots = Double(isLong ? count + 1 : count)
-        let perStep = Int((Double(segments) / Double(count)).rounded(.up))
-        var lit = 0
-        for step in 1...count {
-            let upper = step == count ? segments : min(segments, lit + perStep)
-            guard upper > lit else { continue }
-            let time = start + 8 + span * Double(step) / slots
-            if isLong {
-                steps += self.segments(lit..<upper, rgb: glow, of: bulb, at: time)
-                steps += self.segments(lit..<upper, rgb: warmYellow, of: bulb, at: start + 8 + span * Double(step + 1) / slots)
-            } else {
-                steps += self.segments(lit..<upper, rgb: warmYellow, of: bulb, at: time)
+        steps.append(.init(delay: start + 6, bulb: bulb, command: .rgb(warmYellow)))
+        steps.append(.init(delay: start + 12, bulb: bulb, command: .rgb(nearBlack)))
+        steps.append(.init(delay: start + 16, bulb: bulb, command: .rgb(nearBlack)))
+        // Fast-Schwarz für die ganze Lampe glimmt noch leicht, auf die Abschnitte gesetzt ist sie wirklich aus.
+        // In Dreiergruppen, mehr nimmt sie je Befehl nicht an, und zur Sicherheit zweimal.
+        for pass in 0..<2 {
+            for (index, lower) in stride(from: 0, to: segments, by: 3).enumerated() {
+                steps += self.segments(lower..<min(lower + 3, segments), rgb: nearBlack, of: bulb, at: start + 20 + Double(pass * 4 + index))
             }
-            lit = upper
         }
-        // Die Gesamthelligkeit steigt in wenigen Stufen, jeweils eine Sekunde vor den Abschnitten.
-        let levels = min(peak - 1, 5)
-        if levels > 0 {
-            for index in 1...levels {
-                let level = 1 + Int((Double(peak - 1) * Double(index) / Double(levels)).rounded())
-                steps.append(.init(delay: start + 8 + span * Double(index) / Double(levels) - 1, bulb: bulb, command: .brightness(level)))
+        // Die Zielhelligkeit fällt bei dunkler Lampe nicht auf. Der Aufbau kommt aus den Abschnitten.
+        steps.append(.init(delay: start + 30, bulb: bulb, command: .brightness(peak)))
+        let span = end - start - 34
+        guard span > 8, segments > 0 else { return steps + self.segments(0..<segments, rgb: warmYellow, of: bulb, at: end) }
+
+        let shades = shades(long: span >= 600)
+        let count = segments * shades.count
+        var index = 0
+        for segment in 0..<segments {
+            for shade in shades {
+                index += 1
+                steps += self.segments(segment..<(segment + 1), rgb: shade, of: bulb, at: start + 34 + span * Double(index) / Double(count))
             }
         }
         return steps

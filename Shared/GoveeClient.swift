@@ -64,6 +64,11 @@ struct GoveeClient: LightBackend {
         return try makeRequest("device/control", method: "POST", body: payload(for: bulb, capability: capability))
     }
 
+    /// Für den Testkanal: eine Fähigkeit roh, so wie Govee sie beschreibt.
+    func sendRaw(_ capability: [String: Any], to bulb: Bulb) async throws {
+        _ = try await perform(retrying: makeRequest("device/control", method: "POST", body: payload(for: bulb, capability: capability)))
+    }
+
     private func payload(for bulb: Bulb, capability: [String: Any]?) -> [String: Any] {
         var payload: [String: Any] = ["sku": bulb.sku, "device": bulb.id]
         payload["capability"] = capability

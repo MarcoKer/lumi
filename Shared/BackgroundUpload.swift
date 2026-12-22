@@ -80,8 +80,8 @@ final class BackgroundUploadLog: NSObject, URLSessionDataDelegate, @unchecked Se
         let status = (task.response as? HTTPURLResponse)?.statusCode
         let answer = Self.answer(in: body)
         let isFine = error == nil && status == 200 && answer.code == 200
-        // Ein Verlauf sind einige hundert Aufträge: Erfolge nur als Stichprobe, Fehler immer.
-        guard !isFine || count == 1 || count % 25 == 0 else { return }
+        // Ein Verlauf sind einige hundert Aufträge: Erfolge nur als Stichprobe, Fehler immer, Probeläufe ganz.
+        guard !isFine || count == 1 || count % 25 == 0 || label.hasPrefix("trial-") else { return }
         var text = "Hintergrund \(label.isEmpty ? "?" : label), Auftrag \(count), Birne \(task.fadeBulbID ?? "?"): "
         if let error {
             text += "Fehler: \(error.localizedDescription)"

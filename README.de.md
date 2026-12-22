@@ -130,8 +130,10 @@ Was Siri an Lumi weitergegeben hat, steht im Govee-Protokoll in den Einstellunge
   auch stoppen. iOS kann die Befehle ein paar Sekunden später senden. Wird Lumi im App-Umschalter weggewischt, fällt der Timer aus.
 - **Aufwachlicht** (Einstellungen): wird vor der Weckzeit gleichmäßig hell, in warmem Gelb wie bei „Alltag“, bis zur
   eingestellten Helligkeit (Vorgabe 10 %). Eine Stehlampe mit einzeln schaltbaren Abschnitten (etwa Govee H6076) macht den
-  Anfang allein und füllt sich langsam von unten nach oben; die übrigen Leuchten kommen im letzten Teil dazu, Birne für
-  Birne. Schaltest du die Lampe selbst, endet es. Gleiche Technik wie beim Timer.
+  Anfang allein und füllt sich langsam von unten nach oben, Abschnitt für Abschnitt in drei Stufen; die übrigen Leuchten
+  kommen im letzten Teil dazu, Birne für Birne. Govee meldet oft mehr Abschnitte, als die Lampe hat (die H6076 meldet 15
+  und hat 7), die echte Zahl trägst du unter Lampen ein. Schaltest du die Lampe selbst, endet es. Gleiche Technik wie
+  beim Timer.
   **Steckdose zum Wecken**, gleich darunter: Eine Steckdose aus Apple Home, etwa die Kaffeemaschine, geht einige Minuten vor
   dem Wecken an und wahlweise wieder aus. Lumi hinterlegt den Zeitplan bei eurer Home-Zentrale (Apple TV oder HomePod), die
   ihn ohne iPhone ausführt. In der Home-App erscheint er unter Automationen als „Lumi: …“. Folgt das Aufwachlicht dem

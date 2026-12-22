@@ -213,6 +213,7 @@ final class AppModel {
 
     func becameActive() async {
         GoveeLAN.shared.setForeground(true)
+        Task.detached { await DebugCommands.runIfPresent() }
         config = store.loadConfig()
         controller = nil
         store.settleTimers()
