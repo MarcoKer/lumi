@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Führt Abläufe streng nacheinander aus, auch wenn sie gleichzeitig angestoßen werden.
 actor SerialGate {
@@ -50,4 +51,52 @@ extension URLSessionTask {
     /// Name des Verlaufs, zu dem der Auftrag gehört.
     var fadeLabel: String { taskDescription?.components(separatedBy: "#").first ?? "" }
     var fadeBulbID: String? { taskDescription.flatMap { $0.contains("#") ? $0.components(separatedBy: "#").last : nil } }
+}
+
+/// Schreibt ins Protokoll, wann iOS die vorbereiteten Befehle wirklich abschickt und was Govee antwortet.
+final class BackgroundUploadLog: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    static let shared = BackgroundUploadLog()
+
+    private struct State {
+        var bodies: [Int: Data] = [:]
+        var counts: [String: Int] = [:]
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        state.withLock { $0.bodies[dataTask.taskIdentifier, default: Data()].append(data) }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        let label = task.fadeLabel
+        let (body, count) = state.withLock { state -> (Data?, Int) in
+            let body = state.bodies.removeValue(forKey: task.taskIdentifier)
+            let count = state.counts[label, default: 0] + 1
+            state.counts[label] = count
+            return (body, count)
+        }
+        if (error as? URLError)?.code == .cancelled { return }
+        let status = (task.response as? HTTPURLResponse)?.statusCode
+        let answer = Self.answer(in: body)
+        let isFine = error == nil && status == 200 && answer.code == 200
+        // Ein Verlauf sind einige hundert Aufträge: Erfolge nur als Stichprobe, Fehler immer.
+        guard !isFine || count == 1 || count % 25 == 0 else { return }
+        var text = "Hintergrund \(label.isEmpty ? "?" : label), Auftrag \(count), Birne \(task.fadeBulbID ?? "?"): "
+        if let error {
+            text += "Fehler: \(error.localizedDescription)"
+        } else {
+            text += "HTTP \(status ?? 0)"
+            if let message = answer.message, answer.code != 200 { text += ", Govee: \(message)" }
+        }
+        if let planned = task.earliestBeginDate {
+            text += String(format: ", %.0f s nach Plan", Date.now.timeIntervalSince(planned))
+        }
+        GoveeLog.note(text)
+    }
+
+    private static func answer(in body: Data?) -> (code: Int?, message: String?) {
+        guard let body, let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return (nil, nil) }
+        return (json["code"] as? Int, json["msg"] as? String)
+    }
 }

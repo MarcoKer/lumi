@@ -464,7 +464,20 @@ final class AppModel {
         guard !config.isDemo else { return show("Im Beispielmodus gibt es keine echten Lampen zum Aufwecken.") }
         let target = wakeUpTarget()
         Task {
-            do { try await WakeUpScheduler.trial(target: target) } catch { show(error) }
+            do {
+                try await WakeUpScheduler.trial(target: target)
+                // Sonst passiert zehn Sekunden lang sichtbar nichts, und bei offline Lampen gar nichts.
+                let bulbs = config.lights(for: target)
+                let offline = bulbs.filter { states[$0.id]?.isOnline == false }.count
+                let place = config.name(of: target)
+                if offline == bulbs.count {
+                    showNotice("Probelauf geplant, aber „\(place)“ ist gerade nicht erreichbar. Die Befehle kommen so nicht an.")
+                } else if offline > 0 {
+                    showNotice("Probelauf: „\(place)“ wird in 10 Sekunden 2 Minuten lang hell. \(offline) von \(bulbs.count) Lampen sind gerade nicht erreichbar.", symbol: "sunrise")
+                } else {
+                    showNotice("Probelauf: „\(place)“ wird in 10 Sekunden 2 Minuten lang hell.", symbol: "sunrise")
+                }
+            } catch { show(error) }
         }
     }
 

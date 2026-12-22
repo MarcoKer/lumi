@@ -11,6 +11,8 @@ struct WakeUpAlarm: Codable, Hashable, Sendable {
     var targetID: String?
     /// So lange vor der Weckzeit beginnt es hell zu werden.
     var minutes = 20
+    /// Heller als das wird es nicht, in Prozent. Fehlt in alten Einstellungen.
+    var brightness: Int?
     /// Zeit und Tage kommen vom iPhone-Wecker statt aus Lumi.
     var followsClock: Bool?
     var clock: ClockLink?
@@ -18,6 +20,9 @@ struct WakeUpAlarm: Codable, Hashable, Sendable {
     var plug: PlugSchedule?
 
     var usesClock: Bool { followsClock == true }
+
+    /// Zur Weckzeit erreichte Helligkeit. Schon 10 Prozent reichen zum Wachwerden, mehr blendet.
+    var peak: Int { brightness ?? 10 }
 
     /// Weckzeit als Minuten seit Mitternacht und die Tage, an denen geweckt wird. Leer: ein einmaliger Wecker.
     var wakeMinutes: Int? {
@@ -122,7 +127,7 @@ enum WakeUpScheduler {
         configuration.isDiscretionary = false
         // Danach weckt iOS Lumi kurz auf, damit die nächsten Tage nachgeplant werden.
         configuration.sessionSendsLaunchEvents = true
-        return URLSession(configuration: configuration)
+        return URLSession(configuration: configuration, delegate: BackgroundUploadLog.shared, delegateQueue: nil)
     }()
 
     /// Beginn der nächsten Sonnenaufgänge, nur in der Zukunft.
@@ -166,7 +171,8 @@ enum WakeUpScheduler {
             for task in await openTasks() where task.fadeLabel.hasPrefix(trialPrefix) { task.cancel() }
             let start = Date.now.addingTimeInterval(10)
             trialEnd.withLock { $0 = start.addingTimeInterval(130) }
-            try schedule(Fade.sunrise(for: bulbs, duration: 120), from: start,
+            let steps = Fade.sunrise(for: config.lightGroups(for: target), duration: 120, peak: store.loadWakeUp().peak)
+            try schedule(steps, from: start,
                          label: "\(trialPrefix)\(Int(start.timeIntervalSince1970))-\(UUID().uuidString)", apiKey: key)
         }
     }
@@ -198,8 +204,17 @@ enum WakeUpScheduler {
         return Set(bulbs(for: alarm, in: store.loadConfig()).map(\.id))
     }
 
+    private static func target(of alarm: WakeUpAlarm, in config: HomeConfig) -> LightTarget {
+        alarm.targetID.flatMap(LightTarget.init(id:)) ?? config.heartTarget
+    }
+
     private static func bulbs(for alarm: WakeUpAlarm, in config: HomeConfig) -> [Bulb] {
-        config.lights(for: alarm.targetID.flatMap(LightTarget.init(id:)) ?? config.heartTarget)
+        config.lights(for: target(of: alarm, in: config))
+    }
+
+    /// Der geplante Sonnenaufgang, Leuchte für Leuchte.
+    static func steps(for alarm: WakeUpAlarm, in config: HomeConfig) -> [FadeStep] {
+        Fade.sunrise(for: config.lightGroups(for: target(of: alarm, in: config)), duration: Double(alarm.minutes) * 60, peak: alarm.peak)
     }
 
     // MARK: Planen
@@ -216,7 +231,7 @@ enum WakeUpScheduler {
         let alarm = store.loadWakeUp()
         let config = store.loadConfig()
         let duration = Double(alarm.minutes) * 60
-        let steps = Fade.sunrise(for: bulbs(for: alarm, in: config), duration: duration)
+        let steps = steps(for: alarm, in: config)
         // Ein weicher Verlauf sind einige hundert Aufträge. Bei vielen Birnen weniger Tage im Voraus.
         let days = min(max(900 / max(steps.count, 1), 1), 3)
 
@@ -264,5 +279,6 @@ enum WakeUpScheduler {
             steps, client: GoveeClient(apiKey: apiKey), session: session,
             folder: folder.appending(path: label), from: start, label: label
         )
+        GoveeLog.note("Verlauf \(label): \(steps.count) Befehle an iOS übergeben, ab \(start.formatted(date: .abbreviated, time: .standard))")
     }
 }

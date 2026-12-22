@@ -32,47 +32,65 @@ enum Fade {
 
     // MARK: Aufwachen
 
-    /// Von tiefem Rot über Orange und Warmweiß zu hellem Weiß.
-    static func sunrise(for bulbs: [Bulb], duration: TimeInterval) -> [FadeStep] {
-        let times = times(duration, bulbs: bulbs.count)
-        return staggered(bulbs, times) { bulb in
+    /// Warmes Gelb wie bei „Alltag“, das gleichmäßig heller wird, bis `peak` Prozent.
+    ///
+    /// Jede Leuchte beginnt mit einer Birne. Hat sie mehrere, kommen die übrigen nach und nach dazu,
+    /// denn vier Birnen in einer Leuchte sind schon bei 1 Prozent zusammen zu hell.
+    static func sunrise(for groups: [[Bulb]], duration: TimeInterval, peak: Int = 10) -> [FadeStep] {
+        let peak = min(max(peak, 1), 100)
+        let total = groups.reduce(0) { $0 + $1.count }
+        // Bei vielen Birnen etwas gröber, sonst werden es zu viele Befehle für iOS und Govee.
+        let coarsest = duration / Double(min(max(240 / max(total, 1), 40), 100))
+        var slot = 0
+        return groups.flatMap { bulbs in
+            bulbs.enumerated().flatMap { index, bulb in
+                // Jede Birne einen Augenblick versetzt, auch am Ende: Was zur selben Zeit fällig ist, schickt iOS
+                // gleichzeitig, und Govee nimmt höchstens 12 Befehle pro Sekunde an.
+                let shift = Double(slot) * 0.2
+                slot += 1
+                return rise(bulb, from: shift + duration * Double(index) / Double(bulbs.count), to: duration + shift, peak: peak, coarsest: coarsest)
+            }
+        }
+    }
+
+    /// Eine Birne allein, zum Beispiel für Tests.
+    static func sunrise(for bulbs: [Bulb], duration: TimeInterval, peak: Int = 10) -> [FadeStep] {
+        sunrise(for: bulbs.map { [$0] }, duration: duration, peak: peak)
+    }
+
+    private static func rise(_ bulb: Bulb, from start: TimeInterval, to end: TimeInterval, peak: Int, coarsest: TimeInterval) -> [FadeStep] {
+        var steps: [FadeStep] = []
+        if bulb.supportsBrightness {
             // Kein Einschalten vorweg: Damit ginge die Lampe erst mit ihrer alten Helligkeit an und würde kurz blitzen.
             // Der Befehl „1 Prozent“ schaltet sie von selbst ein, geprüft an H60A1 und H6008. Modelle, die im Aus
             // nichts annehmen, bekommen das „An“ kurz danach und dann noch einmal 1 Prozent. Dazwischen liegen
             // zwei Sekunden, denn was dichter beieinander liegt, schickt iOS gleichzeitig und in beliebiger Folge.
-            var steps: [FadeStep] = [.init(delay: bulb.supportsBrightness ? 2 : 0, bulb: bulb, command: .power(true))]
-            if bulb.supportsBrightness { steps.append(.init(delay: 4, bulb: bulb, command: .brightness(1))) }
-            var level: Int?, shade: BulbCommand?
-            for time in times {
-                let progress = time / duration
-                let nextLevel = max(1, Int((1 + 99 * pow(progress, gamma)).rounded()))
-                if bulb.supportsBrightness, nextLevel != level {
-                    steps.append(.init(delay: time, bulb: bulb, command: .brightness(nextLevel)))
-                    level = nextLevel
-                }
-                if let nextShade = dawn(at: progress, for: bulb), nextShade != shade {
-                    steps.append(.init(delay: max(time, 4), bulb: bulb, command: nextShade))
-                    shade = nextShade
-                }
-            }
-            return steps.sorted { $0.delay < $1.delay }
+            steps.append(.init(delay: start, bulb: bulb, command: .brightness(1)))
+            steps.append(.init(delay: start + 2, bulb: bulb, command: .power(true)))
+            steps.append(.init(delay: start + 4, bulb: bulb, command: .brightness(1)))
+        } else {
+            steps.append(.init(delay: start, bulb: bulb, command: .power(true)))
         }
-    }
+        // Die Farbe einmal, sobald die Lampe an ist. Bei 1 Prozent fällt der Wechsel kaum auf.
+        if bulb.supportsKelvin { steps.append(.init(delay: start + 6, bulb: bulb, command: .kelvin(bulb.clampKelvin(2700)))) }
+        guard bulb.supportsBrightness, peak > 1, end > start + 8 else { return steps }
 
-    /// Farben der Dämmerung. Der Wechsel zum echten Weiß kommt früh, solange das Licht noch schwach ist.
-    private static func dawn(at progress: Double, for bulb: Bulb) -> BulbCommand? {
-        let whiteFrom = bulb.supportsColor ? 0.3 : 0
-        if bulb.supportsKelvin, progress >= whiteFrom {
-            let low = Double(bulb.clampKelvin(0)), high = Double(bulb.clampKelvin(4000))
-            let share = pow((progress - whiteFrom) / (1 - whiteFrom), 1.2)
-            return .kelvin(Int(((low + (high - low) * share) / 100).rounded()) * 100)
+        // Gleichmäßig von 1 bis `peak` auf einem festen Raster, die letzte Stufe genau am Ende.
+        let span = end - start
+        let gap = max(span / Double(peak - 1), 2, coarsest)
+        let count = max(Int((span / gap).rounded()), 1)
+        var level = 1
+        for k in 1...count {
+            let time = start + span * Double(k) / Double(count)
+            // Die ersten Sekunden gehören dem Einschalten.
+            guard time >= start + 8 else { continue }
+            let next = Int((1 + Double(peak - 1) * Double(k) / Double(count)).rounded())
+            guard next > level else { continue }
+            steps.append(.init(delay: time, bulb: bulb, command: .brightness(next)))
+            level = next
         }
-        guard bulb.supportsColor else { return nil }
-        let colors: [(Double, Int)] = [(0, 0xFF2A00), (0.12, 0xFF4E0E), (0.3, 0xFF8A30), (1, 0xFFC890)]
-        let step = (progress / 0.03).rounded(.down) * 0.03
-        let upper = colors.firstIndex { $0.0 > step } ?? colors.count - 1
-        let from = colors[upper - 1], to = colors[upper]
-        return .rgb(ColorMath.mix(from.1, to.1, min((step - from.0) / (to.0 - from.0), 1)))
+        if level < peak { steps.append(.init(delay: end, bulb: bulb, command: .brightness(peak))) }
+        return steps
     }
 
     // MARK: Einschlafen

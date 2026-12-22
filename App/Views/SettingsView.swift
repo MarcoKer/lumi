@@ -147,12 +147,15 @@ private struct WakeUpSection: View {
                 Picker("Sonnenaufgang", selection: Binding(get: { alarm.minutes }, set: { m in model.updateWakeUp { $0.minutes = m } })) {
                     ForEach([10, 20, 30, 40], id: \.self) { Text("\($0) Minuten").tag($0) }
                 }
+                Picker("Hell bis", selection: Binding(get: { alarm.peak }, set: { p in model.updateWakeUp { $0.brightness = p } })) {
+                    ForEach([5, 10, 15, 20, 30, 50, 100], id: \.self) { Text("\($0) %").tag($0) }
+                }
                 Button("Probelauf: in 10 Sekunden, 2 Minuten lang") { model.trialWakeUp() }
             }
         } header: {
             Text("Aufwachlicht")
         } footer: {
-            Text("Wird in kleinen Schritten hell wie ein Sonnenaufgang, von Rot über Orange zu hellem Weiß. Schaltest du die Lampe selbst, endet er. iOS schickt die Befehle, auch bei gesperrtem iPhone. Lumi dafür nicht im App-Umschalter wegwischen.")
+            Text("Wird in kleinen Schritten gleichmäßig hell, in warmem Gelb wie bei „Alltag“. Hat eine Leuchte mehrere Birnen, geht zuerst eine an, die übrigen kommen nach und nach dazu. Schaltest du die Lampe selbst, endet der Verlauf. iOS schickt die Befehle, auch bei gesperrtem iPhone. Lumi dafür nicht im App-Umschalter wegwischen.")
         }
     }
 }

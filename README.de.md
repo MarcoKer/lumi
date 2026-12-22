@@ -128,8 +128,9 @@ Was Siri an Lumi weitergegeben hat, steht im Govee-Protokoll in den Einstellunge
   Lampe wieder wie vor dem Timer. Feste Zeiten
   oder „Eigene Dauer …“ ab 1 Minute. Der Countdown steht auf dem Sperrbildschirm und in der Dynamic Island, dort lässt er sich
   auch stoppen. iOS kann die Befehle ein paar Sekunden später senden. Wird Lumi im App-Umschalter weggewischt, fällt der Timer aus.
-- **Aufwachlicht** (Einstellungen): wird vor der Weckzeit langsam hell, von tiefem Rot über Orange zu hellem Weiß. Schaltest du
-  die Lampe selbst, endet es. Gleiche Technik wie beim Timer.
+- **Aufwachlicht** (Einstellungen): wird vor der Weckzeit gleichmäßig hell, in warmem Gelb wie bei „Alltag“, bis zur
+  eingestellten Helligkeit (Vorgabe 10 %). Hat eine Leuchte mehrere Birnen, geht zuerst eine an, die übrigen kommen nach und
+  nach dazu. Schaltest du die Lampe selbst, endet es. Gleiche Technik wie beim Timer.
   **Steckdose zum Wecken**, gleich darunter: Eine Steckdose aus Apple Home, etwa die Kaffeemaschine, geht einige Minuten vor
   dem Wecken an und wahlweise wieder aus. Lumi hinterlegt den Zeitplan bei eurer Home-Zentrale (Apple TV oder HomePod), die
   ihn ohne iPhone ausführt. In der Home-App erscheint er unter Automationen als „Lumi: …“. Folgt das Aufwachlicht dem

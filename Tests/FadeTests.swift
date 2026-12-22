@@ -34,19 +34,45 @@ struct FadeTests {
         let curve = Curve(steps)
         #expect(steps.first?.command == .brightness(1) && steps.first?.delay == 0, "Kein Aufblitzen mit der alten Helligkeit")
         let power = try #require(steps.first { $0.command == .power(true) })
-        let firstShade = try #require(steps.first { if case .rgb = $0.command { true } else { false } })
-        #expect(power.delay >= 2 && firstShade.delay >= 4, "iOS schickt dichtere Schritte gleichzeitig, dann könnte sie doch blitzen")
-        #expect(curve.points.map(\.level) == curve.points.map(\.level).sorted() && curve.points.last?.level == 100)
+        let tone = try #require(steps.first { if case .kelvin = $0.command { true } else { false } })
+        #expect(power.delay >= 2 && tone.delay >= 4, "iOS schickt dichtere Schritte gleichzeitig, dann könnte sie doch blitzen")
+        #expect(curve.points.map(\.level) == curve.points.map(\.level).sorted() && curve.points.last?.level == 10)
         #expect(curve.points.last?.time == duration)
-        // Der alte Ablauf sprang um bis zu 0,18.
         #expect(curve.biggestJump < 0.05, "Sprung \(curve.biggestJump)")
-        #expect(curve.kelvins.first == 2200 && curve.kelvins.last == 4000 && curve.kelvins == curve.kelvins.sorted())
-        #expect(zip(curve.kelvins, curve.kelvins.dropFirst()).allSatisfy { $1 - $0 <= 200 })
-        // Beginnt rot, das Weiß übernimmt noch bei schwachem Licht.
-        guard case .rgb(let first) = firstShade.command else { return }
-        #expect(first == 0xFF2A00)
-        let white = try #require(steps.first { if case .kelvin = $0.command { true } else { false } })
-        #expect(curve.points.last { $0.time <= white.delay }!.level <= 10)
+        // Einmal warmes Gelb, kein Farbverlauf.
+        #expect(curve.kelvins == [2700])
+        #expect(!steps.contains { if case .rgb = $0.command { true } else { false } })
+        // Gleichmäßig: Die Stufen liegen gleich weit auseinander.
+        let gaps = zip(curve.points.dropFirst(2), curve.points.dropFirst(3)).map { $1.time - $0.time }
+        #expect(gaps.allSatisfy { abs($0 - gaps[0]) < 1 }, "\(gaps)")
+    }
+
+    @Test(arguments: [10, 30, 100]) func sunriseStopsAtChosenBrightness(peak: Int) {
+        let curve = Curve(Fade.sunrise(for: [ceiling], duration: 1200, peak: peak))
+        #expect(curve.points.last?.level == peak && curve.points.last?.time == 1200)
+        #expect(curve.points.map(\.level) == curve.points.map(\.level).sorted())
+        #expect(curve.biggestJump < 0.05, "Sprung \(curve.biggestJump)")
+        #expect(zip(curve.points, curve.points.dropFirst()).allSatisfy { $1.time - $0.time >= 2 })
+    }
+
+    /// Vier Birnen in einer Leuchte sind zusammen schon bei 1 Prozent zu hell: erst eine, die anderen nach und nach.
+    @Test func bulbsOfOneLampJoinOneAfterAnother() throws {
+        let fixture = Array(DemoBackend.bulbs.prefix(4)), floorLamp = [DemoBackend.bulbs[4]]
+        let steps = Fade.sunrise(for: [fixture, floorLamp], duration: 1200)
+        func first(_ bulb: Bulb) -> FadeStep? { steps.filter { $0.bulb.id == bulb.id }.min { $0.delay < $1.delay } }
+        let starts = try fixture.map { try #require(first($0)).delay }
+        #expect(zip(starts, [0, 300, 600, 900]).allSatisfy { abs($0 - $1) < 1 }, "\(starts)")
+        // Die Stehlampe beginnt mit der ersten Birne, nur einen Augenblick versetzt.
+        #expect(try #require(first(floorLamp[0])).delay < 1)
+        // Jede Birne endet bei 10 Prozent zur Weckzeit, auch die späte.
+        for bulb in fixture + floorLamp {
+            let curve = Curve(steps.filter { $0.bulb.id == bulb.id })
+            #expect(curve.points.last?.level == 10 && abs((curve.points.last?.time ?? 0) - 1200) < 1, "\(bulb.name)")
+            #expect(curve.points.map(\.level) == curve.points.map(\.level).sorted())
+        }
+        // Zu keiner Zeit leuchten mehr Birnen als geplant: nach der Hälfte fehlt die vierte noch.
+        let litHalfway = Set(steps.filter { $0.delay <= 650 }.map(\.bulb.id))
+        #expect(litHalfway == Set([fixture[0].id, fixture[1].id, fixture[2].id, floorLamp[0].id]))
     }
 
     @Test(arguments: [900.0, 1800, 3600]) func sunsetIsSmooth(duration: Double) {
@@ -224,7 +250,7 @@ struct InterruptTests {
         #expect(WakeUpScheduler.bulbIDs(risingAt: start.addingTimeInterval(-60), store: store).isEmpty)
         #expect(await !WakeUpScheduler.interrupt(["demo-5"], now: start.addingTimeInterval(-60)), "Vorher bleibt der Wecker bestehen")
         #expect(await WakeUpScheduler.interrupt(["demo-5"], now: during))
-        let steps = Fade.sunrise(for: config.lights(for: config.heartTarget), duration: 1200)
+        let steps = WakeUpScheduler.steps(for: alarm, in: config)
         #expect(await count("demo-5") == before - steps.filter { $0.bulb.id == "demo-5" }.count, "Nur der laufende Tag endet")
         #expect(await count("demo-6") == before)
         // Die App zu öffnen plant den beendeten Teil nicht neu.

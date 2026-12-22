@@ -10,7 +10,7 @@ enum SleepScheduler {
         let configuration = URLSessionConfiguration.background(withIdentifier: "lumi.sleep-timer")
         configuration.isDiscretionary = false
         configuration.sessionSendsLaunchEvents = false
-        return URLSession(configuration: configuration)
+        return URLSession(configuration: configuration, delegate: BackgroundUploadLog.shared, delegateQueue: nil)
     }()
 
     /// Start und Abbruch laufen nacheinander, sonst plant zweimal Tippen doppelt.

@@ -406,7 +406,7 @@ struct WakeUpPlanningTests {
         await WakeUpScheduler.reschedule(store: store, apiKey: "test")
         let planned = await labels()
         let config = store.loadConfig()
-        let expected = Fade.sunrise(for: config.bulbs, duration: 1200).count
+        let expected = WakeUpScheduler.steps(for: store.loadWakeUp(), in: config).count
         #expect((1...4).contains(planned.count))
         #expect(planned.values.allSatisfy { $0 == expected })
         await cleanUp()
@@ -434,7 +434,7 @@ struct WakeUpPlanningTests {
         await WakeUpScheduler.reschedule(store: store, apiKey: "test")
         let before = await labels()
         let start = try #require(WakeUpScheduler.upcomingStarts(for: alarm).first)
-        let steps = Fade.sunrise(for: store.loadConfig().bulbs, duration: 1200)
+        let steps = WakeUpScheduler.steps(for: alarm, in: store.loadConfig())
         let running = WakeUpScheduler.label(start: start, steps: steps, apiKey: "test")
         #expect(before[running] == steps.count)
         await WakeUpScheduler.reschedule(store: store, apiKey: "test", now: start.addingTimeInterval(300))

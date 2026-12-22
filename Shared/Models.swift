@@ -180,6 +180,11 @@ struct HomeConfig: Codable, Hashable, Sendable {
         lamps(for: target).flatMap(bulbs).filter { !$0.isPlug }
     }
 
+    /// Die Birnen je Leuchte, Steckdosen ausgenommen. Leuchten ohne Birne fehlen.
+    func lightGroups(for target: LightTarget) -> [[Bulb]] {
+        lamps(for: target).map { bulbs(of: $0).filter { !$0.isPlug } }.filter { !$0.isEmpty }
+    }
+
     /// Effekte, die mindestens eine Birne im Ziel beherrscht.
     func effectNames(for target: LightTarget) -> [String] {
         var names: [String] = []
