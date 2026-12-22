@@ -249,35 +249,39 @@ struct LightController: Sendable {
 
     /// Fragt den echten Zustand ab, erst im WLAN, sonst über die Cloud.
     /// Birnen, die nicht antworten, behalten ihren letzten bekannten Stand.
+    /// - Parameter localOnly: Nur im WLAN fragen, nichts über die Cloud. Für das laufende Nachziehen, das sonst Govees Tageslimit sprengt.
     @discardableResult
-    func refreshStates(of bulbs: [Bulb]) async throws -> [String: BulbState] {
+    func refreshStates(of bulbs: [Bulb], localOnly: Bool = false) async throws -> [String: BulbState] {
         let started = Date.now
         var fresh: [String: BulbState] = [:]
         var firstError: Error?
         let localCount = bulbs.filter { lan?.canReach($0) == true }.count
-        await withTaskGroup(of: (String, Result<BulbState, Error>).self) { group in
+        await withTaskGroup(of: (String, BulbState?, (any Error)?).self) { group in
             // Während ein Herz oder ein Befehl läuft, meldet die Birne nur einen Zwischenstand.
             for bulb in bulbs where !queue.isBusy(bulb.id) {
                 group.addTask { [lan, backend] in
+                    if let state = await lan?.state(of: bulb) { return (bulb.id, state, nil) }
+                    if localOnly { return (bulb.id, nil, nil) }
                     do {
-                        if let state = await lan?.state(of: bulb) { return (bulb.id, .success(state)) }
-                        return (bulb.id, .success(try await backend.state(of: bulb)))
+                        return (bulb.id, try await backend.state(of: bulb), nil)
                     } catch {
-                        return (bulb.id, .failure(error))
+                        return (bulb.id, nil, error)
                     }
                 }
             }
-            for await (id, result) in group {
-                switch result {
-                case .success(var state):
+            for await (id, state, error) in group {
+                if var state {
                     state.updatedAt = started
                     if !queue.isBusy(id) { fresh[id] = state }
-                case .failure(let error): firstError = firstError ?? error
+                } else if let error {
+                    firstError = firstError ?? error
                 }
             }
         }
-        let duration = Int(Date.now.timeIntervalSince(started) * 1000)
-        GoveeLog.note("Zustand von \(fresh.count) von \(bulbs.count) Birnen nach \(duration) ms, \(localCount) lokal gefragt")
+        if !localOnly {
+            let duration = Int(Date.now.timeIntervalSince(started) * 1000)
+            GoveeLog.note("Zustand von \(fresh.count) von \(bulbs.count) Birnen nach \(duration) ms, \(localCount) lokal gefragt")
+        }
         store.merge(states: fresh)
         if fresh.isEmpty, let firstError { throw firstError }
         return store.loadStates()

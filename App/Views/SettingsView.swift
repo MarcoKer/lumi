@@ -24,15 +24,7 @@ struct SettingsView: View {
                 WakeUpSection()
                 PersonalSection()
 
-                Section {
-                    ShareLink(item: model.setupFile, preview: SharePreview("Lumi-Einrichtung")) {
-                        Label("Einrichtung weitergeben", systemImage: "square.and.arrow.up")
-                    }
-                } header: {
-                    Text("Zweites iPhone")
-                } footer: {
-                    Text("Am besten per AirDrop. Die Datei enthält deinen Govee-Zugang, schick sie also nur an Leute, die deine Lampen steuern dürfen.")
-                }
+                SharedFolderSection()
 
                 Section("Govee") {
                     if model.config.isDemo {

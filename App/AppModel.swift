@@ -13,6 +13,8 @@ final class AppModel {
     private(set) var moods: [UUID: LightAction]
     private var timerTask: Task<Void, Never>?
     private var fadeTask: Task<Void, Never>?
+    /// Holt laufend den Stand der Lampen im WLAN, solange Lumi offen ist.
+    private var liveTask: Task<Void, Never>?
     private(set) var wakeUp: WakeUpAlarm
     /// Zählt hoch bei jedem gesendeten Herz, für die Animation.
     private(set) var heartsSent = 0
@@ -36,6 +38,8 @@ final class AppModel {
     private var pendingSetup: SetupFile?
 
     private let store = HomeStore.shared
+    /// Abgleich mit dem zweiten iPhone über einen gemeinsamen Ordner.
+    let sync = HomeSync()
 
     init() {
         config = store.loadConfig()
@@ -44,6 +48,7 @@ final class AppModel {
         moods = store.loadMoods()
         wakeUp = store.loadWakeUp()
         WatchSync.shared.start()
+        sync.onRemoteChange = { [weak self] config in self?.applyShared(config) }
         // Der Stopp-Knopf auf dem Sperrbildschirm läuft außerhalb der Oberfläche.
         NotificationCenter.default.addObserver(forName: .lumiWakeUpChanged, object: nil, queue: .main) { [weak self] message in
             let text = message.userInfo?["text"] as? String
@@ -122,6 +127,7 @@ final class AppModel {
 
     func reset() {
         KeychainStore.set(apiKey: nil)
+        sync.unlink()
         for timer in timers { cancelTimer(timer) }
         store.reset()
         states = [:]
@@ -129,7 +135,7 @@ final class AppModel {
         update { $0 = HomeConfig() }
     }
 
-    /// Einziger Weg, die Einrichtung zu ändern: speichert und sagt Widget und Siri Bescheid.
+    /// Einziger Weg, die Einrichtung zu ändern: speichert, sagt Widget und Siri Bescheid und schreibt in den gemeinsamen Ordner.
     func update(_ change: (inout HomeConfig) -> Void) {
         change(&config)
         store.save(config)
@@ -137,7 +143,39 @@ final class AppModel {
         WatchSync.shared.push()
         WidgetCenter.shared.reloadAllTimelines()
         LumiShortcuts.updateAppShortcutParameters()
+        sync.push(config)
     }
+
+    // MARK: Gemeinsamer Ordner
+
+    /// Übernimmt die Einrichtung vom anderen iPhone, ohne sie gleich wieder zurückzuschreiben.
+    private func applyShared(_ shared: HomeConfig) {
+        guard shared != config else { return }
+        config = shared
+        store.save(config)
+        controller = nil
+        WatchSync.shared.push()
+        WidgetCenter.shared.reloadAllTimelines()
+        LumiShortcuts.updateAppShortcutParameters()
+        showNotice("Einrichtung vom anderen iPhone übernommen", symbol: "arrow.triangle.2.circlepath")
+        Task { await refreshStates(silently: true) }
+    }
+
+    /// - Returns: Die Einrichtung, die schon im Ordner liegt, damit gefragt werden kann. Ohne eine wird die eigene hineingeschrieben.
+    func linkSharedFolder(_ url: URL) async -> SharedHome? {
+        do {
+            if let existing = try await sync.link(folder: url) { return existing }
+            sync.push(config, now: true)
+        } catch {
+            sync.unlink()
+            show(error)
+        }
+        return nil
+    }
+
+    func adoptShared(_ shared: SharedHome) { sync.adopt(shared) }
+    func pushSharedNow() { sync.push(config, now: true) }
+    func unlinkSharedFolder() { sync.unlink() }
 
     // MARK: Weitergeben an das zweite iPhone
 
@@ -176,9 +214,11 @@ final class AppModel {
         wakeUp = store.loadWakeUp()
         watchTimers()
         LumiShortcuts.updateAppShortcutParameters()
+        await sync.resume()
         GoveeLog.note("Lumi-Räume: " + config.rooms.map { "„\($0.name)“ (\(config.lamps(in: $0.id).map(\.name).joined(separator: ", ")))" }.joined(separator: ", "))
         guard isSetUp else { return await WakeUpScheduler.reschedule() }
         await refreshStates(silently: true)
+        watchLamps()
         if Date.now.timeIntervalSince(lastBulbReload) > 600 { await reloadBulbs(silently: true) }
         await SleepScheduler.replanFromForeground()
         await WakeUpScheduler.reschedule()
@@ -188,6 +228,9 @@ final class AppModel {
     /// Kurz bevor iOS Lumi anhält: was noch aussteht, gleich erledigen.
     func movedToBackground() {
         GoveeLAN.shared.setForeground(false)
+        sync.pause()
+        liveTask?.cancel()
+        liveTask = nil
         guard let pending = wakeUpTask else { return }
         pending.cancel()
         wakeUpTask = nil
@@ -205,6 +248,28 @@ final class AppModel {
         } catch {
             if !silently { show(error) }
         }
+    }
+
+    /// Solange Lumi offen ist, fragt sie alle paar Sekunden die Lampen im WLAN. So gehen Regler und Farben mit,
+    /// wenn die andere Person gerade schaltet. Die Cloud bleibt außen vor, Govee erlaubt nur wenige Anfragen am Tag.
+    private func watchLamps() {
+        liveTask?.cancel()
+        guard !config.isDemo else { return }
+        liveTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2.5))
+                guard !Task.isCancelled, let self else { return }
+                await pollLocalStates()
+            }
+        }
+    }
+
+    private func pollLocalStates() async {
+        // Nicht, während hier selbst geschaltet oder ein Regler bewegt wird.
+        guard openCommands == 0, Date.now.timeIntervalSince(lastPreview) > 1, let controller = try? currentController() else { return }
+        let local = config.lights.filter(GoveeLAN.shared.canReach)
+        guard !local.isEmpty, let fresh = try? await controller.refreshStates(of: local, localOnly: true) else { return }
+        adopt(fresh)
     }
 
     /// Getrennt von den Lampen, damit sie nicht auf Apple Home warten.

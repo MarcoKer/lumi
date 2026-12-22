@@ -520,6 +520,23 @@ struct MoodTests {
     }
 }
 
+struct SharedHomeTests {
+    @Test func newerEntriesFromTheOtherPhoneCount() throws {
+        var config = DemoBackend.config()
+        config.scenes = [CustomScene(name: "Essenszeit", symbol: "fork.knife", bulbs: ["demo-4": BulbState(isOn: true)])]
+        let written = Date(timeIntervalSince1970: 1_000)
+        let shared = SharedHome(config: config, updatedAt: written, deviceID: "hers")
+        let data = try JSONEncoder().encode(shared)
+        let decoded = try JSONDecoder().decode(SharedHome.self, from: data)
+        #expect(decoded == shared && decoded.config.scenes.first?.name == "Essenszeit")
+        #expect(!String(decoding: data, as: UTF8.self).contains("apiKey"), "Der Govee-Zugang bleibt im Schlüsselbund")
+
+        #expect(shared.isNews(for: "mine", since: written - 1))
+        #expect(!shared.isNews(for: "mine", since: written), "Schon übernommen")
+        #expect(!shared.isNews(for: "hers", since: .distantPast), "Das eigene Geschriebene ist keine Neuigkeit")
+    }
+}
+
 struct ColorTests {
     @Test(arguments: [0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0x00FFFF, 0xFF00FF, 0xFF8000, 0xFFFFFF])
     func wheelRoundTrip(rgb: Int) {

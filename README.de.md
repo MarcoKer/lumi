@@ -52,8 +52,18 @@ Steckdosen mit HomeKit (zum Beispiel Refoss oder Meross MSS210) kommen über App
 ## 4. Zweites iPhone
 
 App wie in Schritt 2 installieren. Dann auf dem ersten iPhone Einstellungen > „Einrichtung weitergeben“ und die Datei
-per AirDrop schicken. Sie enthält den API-Key. Spätere Änderungen an Räumen und Namen gleichen sich nicht automatisch
-ab, dafür die Datei einfach noch mal schicken.
+per AirDrop schicken. Sie enthält den API-Key.
+
+Damit spätere Änderungen an Räumen, Namen und Stimmungen auf beiden iPhones ankommen, gibt es den **gemeinsamen Ordner**:
+In „Dateien“ unter iCloud Drive einen Ordner anlegen, ihn über „Teilen“ > „Zusammenarbeiten“ mit der anderen Person teilen
+(„Änderungen erlauben“), dann in Lumi auf beiden iPhones Einstellungen > „Gemeinsamen Ordner wählen“. Lumi legt dort
+`Lumi-Einrichtung.lumihome` ab, ohne API-Key. Ändert eine von euch etwas, übernimmt das andere iPhone es, sobald Lumi
+dort offen ist. Ändern beide gleichzeitig, gilt die neuere Fassung. Das braucht keinen bezahlten Apple-Entwickler-Account,
+weil Lumi nur den Ordner nutzt, den ihr selbst gewählt habt.
+
+Was gerade leuchtet, kommt nicht aus dem Ordner, sondern von den Lampen selbst: Solange Lumi offen ist, fragt sie alle
+paar Sekunden den Stand der Lampen im WLAN ab. Schaltet die andere Person etwas, gehen Regler und Farben hier nach zwei
+bis drei Sekunden mit.
 
 ## Siri
 
