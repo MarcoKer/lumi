@@ -16,6 +16,9 @@ final class AppModel {
     /// Holt laufend den Stand der Lampen im WLAN, solange Lumi offen ist.
     private var liveTask: Task<Void, Never>?
     private(set) var wakeUp: WakeUpAlarm
+    /// Stand des Zeitplans für die Steckdose bei der Home-Zentrale.
+    private(set) var plugHub: HomeKitPlugs.HubState?
+    private(set) var plugProblem: String?
     /// Zählt hoch bei jedem gesendeten Herz, für die Animation.
     private(set) var heartsSent = 0
     var isShowingError = false
@@ -55,6 +58,7 @@ final class AppModel {
             MainActor.assumeIsolated {
                 self?.wakeUp = HomeStore.shared.loadWakeUp()
                 if let text { self?.showNotice(text, symbol: "alarm.fill") }
+                Task { await self?.syncPlugSchedule() }
             }
         }
         NotificationCenter.default.addObserver(forName: .lumiTimersChanged, object: nil, queue: .main) { [weak self] _ in
@@ -222,6 +226,7 @@ final class AppModel {
         if Date.now.timeIntervalSince(lastBulbReload) > 600 { await reloadBulbs(silently: true) }
         await SleepScheduler.replanFromForeground()
         await WakeUpScheduler.reschedule()
+        await syncPlugSchedule()
         await searchIfNeeded()
     }
 
@@ -418,6 +423,21 @@ final class AppModel {
             guard !Task.isCancelled else { return }
             wakeUpTask = nil
             await WakeUpScheduler.reschedule()
+            await syncPlugSchedule()
+        }
+    }
+
+    /// Bringt den Zeitplan der Steckdose bei der Home-Zentrale auf den Stand von Wecker und Einstellungen.
+    /// Nur, wenn eine Steckdose gewählt ist oder noch etwas von Lumi dort liegt, sonst fragt iOS grundlos nach Apple Home.
+    func syncPlugSchedule() async {
+        let plan = PlugPlan.make(for: wakeUp, config: config)
+        guard plan != nil || HomeKitPlugs.hasStoredPlan else { return }
+        do {
+            plugHub = try await HomeKitPlugs.shared.apply(plan)
+            plugProblem = nil
+        } catch {
+            plugProblem = error.localizedDescription
+            GoveeLog.note("Home-Zentrale: Zeitplan nicht hinterlegt: \(error.localizedDescription)")
         }
     }
 

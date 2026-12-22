@@ -110,6 +110,7 @@
 		EA9AFBA80BB9554C953038C1 /* SleepActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 755B1A2ABB79E10D5E046973 /* SleepActivity.swift */; };
 		EAAB957EDEAFA10B43A4A783 /* HeartPulse.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC900FBEB442A64075EDF45D /* HeartPulse.swift */; };
 		ECF06F5E0056AC1E2F57CB5C /* SceneTuningView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E69E2675487B8BC0BF7FCF24 /* SceneTuningView.swift */; };
+		EE89FD816F62A1182B167199 /* CoffeeSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5E6394FDBD1F475E85885A4 /* CoffeeSection.swift */; };
 		F0D7ECEBD853CFE36D37CB23 /* HomeKitPlugs.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A04418D8C4B627705EDD65 /* HomeKitPlugs.swift */; };
 		F1EA729070A49A584B560A00 /* SceneDecor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41105C272F066DDEE44CB120 /* SceneDecor.swift */; };
 		F306D2A4BEF6EEC47C15AB02 /* BackgroundUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58C28D7351BF8B8DA3D0AC5F /* BackgroundUpload.swift */; };
@@ -224,6 +225,7 @@
 		D3744A6171AC59EA06FA599D /* SleepScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepScheduler.swift; sourceTree = "<group>"; };
 		D4F137FE9B29D1F63CD91FE2 /* LightAction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LightAction.swift; sourceTree = "<group>"; };
 		D5BF361B5103D465860F287B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		D5E6394FDBD1F475E85885A4 /* CoffeeSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoffeeSection.swift; sourceTree = "<group>"; };
 		D77DD57CE48148616D783083 /* SiriShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiriShortcuts.swift; sourceTree = "<group>"; };
 		DDAEC76C3F5B1B5E772A8106 /* WatchModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchModel.swift; sourceTree = "<group>"; };
 		DE8517BD7E5879716F02249E /* ClockLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClockLinkTests.swift; sourceTree = "<group>"; };
@@ -321,6 +323,7 @@
 			isa = PBXGroup;
 			children = (
 				855B721DF25100366204928A /* ClockLinkHelp.swift */,
+				D5E6394FDBD1F475E85885A4 /* CoffeeSection.swift */,
 				1D842FFA4629877076D05C47 /* Controls.swift */,
 				7F71F593C9E2C9E3BBFBF382 /* HomeView.swift */,
 				383831B093942BB0A9112063 /* LightDetailView.swift */,
@@ -525,6 +528,7 @@
 				C9F7A12C6362404C37250187 /* BackgroundUpload.swift in Sources */,
 				15C327E7DCA464D5D72719B4 /* ClockLink.swift in Sources */,
 				62D4CE133C6B7289B04BFB07 /* ClockLinkHelp.swift in Sources */,
+				EE89FD816F62A1182B167199 /* CoffeeSection.swift in Sources */,
 				5721F7286246B22A862DF43F /* ColorMath.swift in Sources */,
 				5C6D062440174ECD2C6791DC /* CommandParser.swift in Sources */,
 				186C3FB2BA04945F8A6085CF /* Controls.swift in Sources */,

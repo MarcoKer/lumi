@@ -22,6 +22,7 @@ struct SettingsView: View {
 
                 SiriSection()
                 WakeUpSection()
+                CoffeeSection()
                 PersonalSection()
 
                 SharedFolderSection()

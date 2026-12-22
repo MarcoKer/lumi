@@ -14,8 +14,102 @@ struct WakeUpAlarm: Codable, Hashable, Sendable {
     /// Zeit und Tage kommen vom iPhone-Wecker statt aus Lumi.
     var followsClock: Bool?
     var clock: ClockLink?
+    /// Steckdose, die vor dem Wecken angeht, etwa für die Kaffeemaschine.
+    var plug: PlugSchedule?
 
     var usesClock: Bool { followsClock == true }
+
+    /// Weckzeit als Minuten seit Mitternacht und die Tage, an denen geweckt wird. Leer: ein einmaliger Wecker.
+    var wakeMinutes: Int? {
+        usesClock ? clock?.times.first : hour * 60 + minute
+    }
+
+    var wakeWeekdays: Set<Int> { usesClock ? clock?.weekdays ?? [] : weekdays }
+}
+
+/// Eine Steckdose aus Apple Home, die kurz vor dem Wecken angeht. Den Zeitplan führt die Home-Zentrale aus.
+struct PlugSchedule: Codable, Hashable, Sendable {
+    var bulbID: String
+    var minutesBefore = 15
+    /// Nach so vielen Minuten wieder aus. 0 lässt sie an.
+    var minutesOn = 30
+}
+
+/// Was bei der Home-Zentrale hinterlegt wird: Uhrzeiten mit Wochentagen, oder einmalige Termine bei einem einmaligen Wecker.
+struct PlugPlan: Hashable, Sendable {
+    struct Daily: Hashable, Sendable {
+        /// Minuten seit Mitternacht.
+        var minutes: Int
+        /// Wie bei `Calendar`, leer heißt täglich.
+        var weekdays: Set<Int>
+
+        var hour: Int { minutes / 60 }
+        var minute: Int { minutes % 60 }
+    }
+
+    var bulb: Bulb
+    var on: Daily?
+    var off: Daily?
+    var onceOn: Date?
+    var onceOff: Date?
+
+    /// Kurze Kennung, um unveränderte Pläne nicht noch einmal zu hinterlegen.
+    var signature: String {
+        "\(bulb.id)|\(on.map { "\($0.minutes)@\($0.weekdays.sorted())" } ?? "-")|\(off.map { "\($0.minutes)@\($0.weekdays.sorted())" } ?? "-")"
+            + "|\(onceOn?.timeIntervalSince1970 ?? 0)|\(onceOff?.timeIntervalSince1970 ?? 0)"
+    }
+
+    /// Wann die Steckdose das nächste Mal angeht.
+    func nextOn(from now: Date = .now, calendar: Calendar = .current) -> Date? {
+        if let onceOn { return onceOn > now ? onceOn : nil }
+        guard let on else { return nil }
+        let today = calendar.startOfDay(for: now)
+        for offset in 0...8 {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: today),
+                  on.weekdays.isEmpty || on.weekdays.contains(calendar.component(.weekday, from: day)),
+                  let date = calendar.date(bySettingHour: on.hour, minute: on.minute, second: 0, of: day), date > now else { continue }
+            return date
+        }
+        return nil
+    }
+
+    /// Verschiebt eine Uhrzeit um Minuten, auch über Mitternacht hinweg: Dann rücken die Wochentage mit.
+    static func shifted(_ minutes: Int, by delta: Int, on weekdays: Set<Int>) -> Daily {
+        var total = minutes + delta
+        var days = weekdays
+        while total < 0 {
+            total += 24 * 60
+            days = Set(days.map { $0 == 1 ? 7 : $0 - 1 })
+        }
+        while total >= 24 * 60 {
+            total -= 24 * 60
+            days = Set(days.map { $0 == 7 ? 1 : $0 + 1 })
+        }
+        return Daily(minutes: total, weekdays: days)
+    }
+
+    /// `nil`, wenn keine Steckdose gewählt ist oder das Aufwachlicht aus ist: Dann wird bei der Zentrale alles entfernt.
+    static func make(for alarm: WakeUpAlarm, config: HomeConfig, now: Date = .now, calendar: Calendar = .current) -> PlugPlan? {
+        guard alarm.isOn, let schedule = alarm.plug,
+              let bulb = config.bulbs.first(where: { $0.id == schedule.bulbID }), bulb.isPlug,
+              let wake = alarm.wakeMinutes else { return nil }
+        var plan = PlugPlan(bulb: bulb)
+        let weekdays = alarm.wakeWeekdays
+        if weekdays.isEmpty, alarm.usesClock {
+            // Ein einmaliger Wecker: feste Termine statt Wochentage.
+            guard let next = alarm.clock?.upcoming(from: now, days: 1, calendar: calendar).first else { return nil }
+            let on = next.addingTimeInterval(-Double(schedule.minutesBefore) * 60)
+            guard on > now else { return nil }
+            plan.onceOn = on
+            if schedule.minutesOn > 0 { plan.onceOff = on.addingTimeInterval(Double(schedule.minutesOn) * 60) }
+            return plan
+        }
+        guard !weekdays.isEmpty else { return nil }
+        let on = shifted(wake, by: -schedule.minutesBefore, on: weekdays)
+        plan.on = on
+        if schedule.minutesOn > 0 { plan.off = shifted(on.minutes, by: schedule.minutesOn, on: on.weekdays) }
+        return plan
+    }
 }
 
 /// Sonnenaufgang nach Plan, der Verlauf selbst steht in `Fade`.

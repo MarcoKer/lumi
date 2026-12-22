@@ -537,6 +537,71 @@ struct SharedHomeTests {
     }
 }
 
+struct PlugPlanTests {
+    private func home() -> HomeConfig {
+        var config = DemoBackend.config()
+        config.add(plug: .plug(id: "p1", name: "Kaffee"), to: nil)
+        return config
+    }
+
+    private var berlin: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Berlin")!
+        return calendar
+    }
+
+    @Test func plugFollowsTheFixedWakeTime() throws {
+        let config = home()
+        var alarm = WakeUpAlarm(isOn: true, hour: 6, minute: 40, weekdays: [2, 3, 4, 5, 6])
+        alarm.plug = PlugSchedule(bulbID: config.plugs[0].id, minutesBefore: 15, minutesOn: 30)
+        let plan = try #require(PlugPlan.make(for: alarm, config: config))
+        #expect(plan.on == .init(minutes: 6 * 60 + 25, weekdays: [2, 3, 4, 5, 6]))
+        #expect(plan.off == .init(minutes: 6 * 60 + 55, weekdays: [2, 3, 4, 5, 6]) && plan.onceOn == nil)
+        alarm.plug?.minutesOn = 0
+        #expect(PlugPlan.make(for: alarm, config: config)?.off == nil)
+        alarm.isOn = false
+        #expect(PlugPlan.make(for: alarm, config: config) == nil)
+        alarm.isOn = true
+        alarm.plug?.bulbID = "demo-1"
+        #expect(PlugPlan.make(for: alarm, config: config) == nil, "Nur Steckdosen, keine Lampen")
+    }
+
+    @Test func midnightShiftsTheWeekdays() {
+        #expect(PlugPlan.shifted(10, by: -15, on: [2]) == .init(minutes: 23 * 60 + 55, weekdays: [1]))
+        #expect(PlugPlan.shifted(10, by: -15, on: [1]) == .init(minutes: 23 * 60 + 55, weekdays: [7]))
+        #expect(PlugPlan.shifted(23 * 60 + 50, by: 30, on: [7]) == .init(minutes: 20, weekdays: [1]))
+        #expect(PlugPlan.shifted(7 * 60, by: -20, on: [2, 3]) == .init(minutes: 6 * 60 + 40, weekdays: [2, 3]))
+    }
+
+    @Test func clockAlarmsAndOneTimeAlarms() throws {
+        let config = home(), calendar = berlin
+        var alarm = WakeUpAlarm(isOn: true)
+        alarm.followsClock = true
+        alarm.plug = PlugSchedule(bulbID: config.plugs[0].id, minutesBefore: 20, minutesOn: 0)
+        // Ein Dienstagabend.
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 22, hour: 20)))
+        alarm.clock = ClockLink(times: ["07:30"], days: ["Werktags"], receivedAt: now)
+        let plan = try #require(PlugPlan.make(for: alarm, config: config, now: now, calendar: calendar))
+        #expect(plan.on == .init(minutes: 7 * 60 + 10, weekdays: [2, 3, 4, 5, 6]) && plan.off == nil)
+        #expect(plan.nextOn(from: now, calendar: calendar) == calendar.date(from: DateComponents(year: 2026, month: 12, day: 23, hour: 7, minute: 10)))
+
+        // Ein einmaliger Wecker bekommt einen festen Termin.
+        alarm.clock = ClockLink(times: ["06:00"], days: [], receivedAt: now)
+        let once = try #require(PlugPlan.make(for: alarm, config: config, now: now, calendar: calendar))
+        #expect(once.on == nil && once.onceOn == calendar.date(from: DateComponents(year: 2026, month: 12, day: 23, hour: 5, minute: 40)))
+        #expect(once.nextOn(from: now, calendar: calendar) == once.onceOn && once.signature != plan.signature)
+
+        alarm.clock = nil
+        #expect(PlugPlan.make(for: alarm, config: config, now: now, calendar: calendar) == nil, "Ohne Wecker kein Plan")
+    }
+
+    @Test func olderAlarmFilesHaveNoPlug() throws {
+        let old = #"{"isOn":true,"hour":7,"minute":0,"weekdays":[2],"minutes":20}"#
+        let alarm = try JSONDecoder().decode(WakeUpAlarm.self, from: Data(old.utf8))
+        #expect(alarm.plug == nil && alarm.wakeMinutes == 420 && alarm.wakeWeekdays == [2])
+    }
+}
+
 struct ColorTests {
     @Test(arguments: [0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0x00FFFF, 0xFF00FF, 0xFF8000, 0xFFFFFF])
     func wheelRoundTrip(rgb: Int) {

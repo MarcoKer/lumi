@@ -130,6 +130,10 @@ Was Siri an Lumi weitergegeben hat, steht im Govee-Protokoll in den Einstellunge
   auch stoppen. iOS kann die Befehle ein paar Sekunden später senden. Wird Lumi im App-Umschalter weggewischt, fällt der Timer aus.
 - **Aufwachlicht** (Einstellungen): wird vor der Weckzeit langsam hell, von tiefem Rot über Orange zu hellem Weiß. Schaltest du
   die Lampe selbst, endet es. Gleiche Technik wie beim Timer.
+  **Steckdose zum Wecken**, gleich darunter: Eine Steckdose aus Apple Home, etwa die Kaffeemaschine, geht einige Minuten vor
+  dem Wecken an und wahlweise wieder aus. Lumi hinterlegt den Zeitplan bei eurer Home-Zentrale (Apple TV oder HomePod), die
+  ihn ohne iPhone ausführt. In der Home-App erscheint er unter Automationen als „Lumi: …“. Folgt das Aufwachlicht dem
+  iPhone-Wecker, wandert die Zeit mit, sobald Lumi den neuen Wecker kennt.
   Die Weckzeit kann auch von deinem iPhone-Wecker kommen: „Wie iPhone-Wecker“ wählen und den Kurzbefehl nach der Anleitung
   in der App einrichten. Mit „Probelauf“ einmal ausprobieren. Lumi plant bis zu drei Sonnenaufgänge voraus und erneuert
   den Plan, sobald du die App öffnest.
