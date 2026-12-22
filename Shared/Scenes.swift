@@ -112,6 +112,107 @@ extension HomeConfig {
     }
 }
 
+extension PresetScene: Identifiable {
+    var id: String { rawValue }
+}
+
+/// Eigenes Licht einer Lampe in einer fertigen Stimmung, etwa „Deckenlampe aus beim Filmabend“.
+/// Ohne Farbe leuchtet sie weiß in `kelvin`.
+struct LampLook: Codable, Hashable, Sendable {
+    var isOn = true
+    var brightness = 50
+    var rgb: Int?
+    var kelvin: Int? = 2700
+
+    static let off = LampLook(isOn: false)
+
+    init(isOn: Bool = true, brightness: Int = 50, rgb: Int? = nil, kelvin: Int? = 2700) {
+        self.isOn = isOn
+        self.brightness = brightness
+        self.rgb = rgb
+        self.kelvin = rgb == nil ? kelvin ?? 2700 : nil
+    }
+
+    init(_ look: PresetScene.Look) {
+        switch look.tone {
+        case .rgb(let value): self.init(brightness: look.brightness, rgb: value)
+        case .kelvin(let value): self.init(brightness: look.brightness, kelvin: value)
+        default: self.init(brightness: look.brightness)
+        }
+    }
+
+    /// Was die Lampe gerade macht, als eigene Einstellung. Eine ausgeschaltete Lampe ergibt `nil`.
+    init?(current state: BulbState?) {
+        guard let state, state.isOn == true else { return nil }
+        self.init(brightness: state.brightness ?? 50, rgb: state.kelvin == nil ? state.rgb : nil, kelvin: state.kelvin)
+    }
+
+    var tone: BulbCommand { rgb.map { .rgb($0) } ?? .kelvin(kelvin ?? 2700) }
+    var look: PresetScene.Look { .init(tone: tone, brightness: brightness) }
+    var displayRGB: Int { ColorMath.displayRGB(of: tone) }
+
+    /// So steht es in einer eigenen Szene.
+    var bulbState: BulbState {
+        isOn ? BulbState(isOn: true, brightness: brightness, rgb: rgb, kelvin: kelvin) : BulbState(isOn: false)
+    }
+}
+
+/// Eigene Einstellung einer Lampe in einer Stimmung.
+struct SceneTuning: Codable, Hashable, Sendable {
+    var scene: PresetScene
+    var lampID: UUID
+    var look: LampLook
+}
+
+extension HomeConfig {
+    func tuning(of lampID: UUID, in scene: PresetScene) -> LampLook? {
+        tunings.first { $0.scene == scene && $0.lampID == lampID }?.look
+    }
+
+    /// `nil` nimmt die eigene Einstellung zurück, die Lampe macht dann wieder, was die Stimmung vorsieht.
+    mutating func tune(_ lampID: UUID, in scene: PresetScene, to look: LampLook?) {
+        tunings.removeAll { $0.scene == scene && $0.lampID == lampID }
+        if let look { tunings.append(SceneTuning(scene: scene, lampID: lampID, look: look)) }
+    }
+
+    /// Ob eine Lampe im Ziel bei dieser Stimmung etwas Eigenes macht.
+    func isTuned(_ scene: PresetScene, for target: LightTarget) -> Bool {
+        allLamps(in: target).contains { tuning(of: $0.id, in: scene) != nil }
+    }
+
+    /// Räume, in denen bei dieser Stimmung jede Lampe mitmacht, auch eine, die gerade aus ist.
+    func tunedRoomIDs(_ scene: PresetScene, among lamps: [Lamp]) -> Set<UUID?> {
+        Set(lamps.filter { tuning(of: $0.id, in: scene) != nil }.map(\.roomID))
+    }
+
+    /// Was eine Lampe in einer Stimmung macht: ihre eigene Einstellung in einer fertigen, ihr Licht in einer eigenen Szene.
+    /// `nil`: die fertige Stimmung entscheidet selbst, die eigene Szene lässt die Lampe in Ruhe.
+    func look(of lamp: Lamp, in mood: LightAction) -> LampLook? {
+        switch mood {
+        case .preset(let scene): return tuning(of: lamp.id, in: scene)
+        case .custom(let id):
+            guard let scene = scenes.first(where: { $0.id == id }), let first = lamp.bulbIDs.first, let saved = scene.bulbs[first] else {
+                return nil
+            }
+            return saved.isOn == true ? LampLook(current: saved) : .off
+        default: return nil
+        }
+    }
+
+    /// Alle Birnen einer Lampe bekommen in einer eigenen Szene dasselbe Licht.
+    mutating func set(_ look: LampLook?, for lamp: Lamp, in mood: LightAction) {
+        switch mood {
+        case .preset(let scene): tune(lamp.id, in: scene, to: look)
+        case .custom(let id):
+            guard let index = scenes.firstIndex(where: { $0.id == id }) else { return }
+            for bulbID in lamp.bulbIDs { scenes[index].bulbs[bulbID] = look?.bulbState }
+        default: break
+        }
+    }
+}
+
+extension LightAction: Identifiable {}
+
 /// Eigene Szene: merkt sich für jede Birne genau das Licht beim Speichern.
 struct CustomScene: Codable, Hashable, Identifiable, Sendable {
     var id = UUID()

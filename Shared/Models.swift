@@ -107,6 +107,8 @@ struct HomeConfig: Codable, Hashable, Sendable {
     var siriRoomID: UUID?
     var isDemo = false
     var scenes: [CustomScene] = []
+    /// Was einzelne Lampen bei einer fertigen Stimmung anders machen, etwa die Deckenlampe aus beim Filmabend.
+    var tunings: [SceneTuning] = []
     /// Lichteffekte je Govee-Modell.
     var effects: [String: [LightEffect]] = [:]
     /// Wohin „Herz senden“ geht, ID eines `LightTarget`.
@@ -164,6 +166,15 @@ struct HomeConfig: Codable, Hashable, Sendable {
         }
     }
 
+    /// Alle Lampen im Ziel, auch Steckdosen, die sonst nicht mitschalten.
+    func allLamps(in target: LightTarget) -> [Lamp] {
+        switch resolve(target) {
+        case .automatic, .all: lamps
+        case .room(let id): lamps(in: id)
+        case .lamp(let id): lamps.filter { $0.id == id }
+        }
+    }
+
     /// Birnen im Ziel, ohne Steckdosen: für alles, was leuchten, dimmen oder pulsieren soll.
     func lights(for target: LightTarget) -> [Bulb] {
         lamps(for: target).flatMap(bulbs).filter { !$0.isPlug }
@@ -203,6 +214,8 @@ struct HomeConfig: Codable, Hashable, Sendable {
         for bulb in fresh where !assigned.contains(bulb.id) {
             lamps.append(Lamp(name: bulb.name, bulbIDs: [bulb.id]))
         }
+        let kept = Set(lamps.map(\.id))
+        tunings.removeAll { !kept.contains($0.lampID) }
     }
 
     /// Speichert eine Lampe. Ihre Birnen werden aus anderen Lampen gelöst, freigewordene werden wieder eigene Lampen.
@@ -263,6 +276,7 @@ extension HomeConfig {
         siriRoomID = try values.decodeIfPresent(UUID.self, forKey: .siriRoomID)
         isDemo = try values.decodeIfPresent(Bool.self, forKey: .isDemo) ?? false
         scenes = try values.decodeIfPresent([CustomScene].self, forKey: .scenes) ?? []
+        tunings = try values.decodeIfPresent([SceneTuning].self, forKey: .tunings) ?? []
         effects = try values.decodeIfPresent([String: [LightEffect]].self, forKey: .effects) ?? [:]
         heartTargetID = try values.decodeIfPresent(String.self, forKey: .heartTargetID)
         anniversary = try values.decodeIfPresent(Date.self, forKey: .anniversary)

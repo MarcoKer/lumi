@@ -282,15 +282,19 @@ final class AppModel {
 
     // MARK: Szenen und Effekte
 
-    func saveScene(named name: String, symbol: String, for target: LightTarget) {
+    /// Legt eine eigene Stimmung mit dem Licht von jetzt an. Birnen, über die nichts bekannt ist, gelten als aus.
+    @discardableResult
+    func saveScene(named name: String, symbol: String, for target: LightTarget) -> CustomScene {
         let ids = config.lamps(for: target).flatMap(\.bulbIDs)
-        let bulbs = states.filter { ids.contains($0.key) }
-        update { $0.scenes.append(CustomScene(name: name, symbol: symbol, bulbs: bulbs)) }
+        let bulbs = Dictionary(uniqueKeysWithValues: ids.map { ($0, states[$0] ?? BulbState(isOn: false)) })
+        let scene = CustomScene(name: name, symbol: symbol, bulbs: bulbs)
+        update { $0.scenes.append(scene) }
+        return scene
     }
 
     /// Eigene Szenen, die zu den Lampen im Ziel gehören.
     func scenes(for target: LightTarget) -> [CustomScene] {
-        let ids = Set(config.lamps(for: target).flatMap(\.bulbIDs))
+        let ids = Set(config.allLamps(in: target).flatMap(\.bulbIDs))
         return config.scenes.filter { !ids.isDisjoint(with: $0.bulbs.keys) }
     }
 

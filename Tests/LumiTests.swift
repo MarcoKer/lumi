@@ -200,6 +200,87 @@ struct PlannerTests {
         #expect(plan.steps.map(\.commands) == [[.power(true), .rgb(0x00FF00), .brightness(33)], [.power(false)]])
     }
 
+    /// Beim Filmabend bleibt die Deckenlampe aus, die Stehlampe leuchtet wie eingestellt, auch wenn sie gerade aus war.
+    @Test func tunedPresetSwitchesEachLampItsOwnWay() throws {
+        var config = config
+        let living = room("Wohnzimmer", in: config)
+        let ceiling = config.lamps[0], floor = config.lamps[1]
+        config.tune(ceiling.id, in: .film, to: .off)
+        config.tune(floor.id, in: .film, to: LampLook(brightness: 30, rgb: 0x0000FF))
+        // Nur die Deckenlampe ist an. Ohne eigene Einstellungen bliebe die Stehlampe aus.
+        let states = ["demo-1": on, "demo-2": on, "demo-3": on]
+        let plan = try LightPlanner.plan(.preset(.film), target: living, config: config, states: states)
+        let commands = Dictionary(uniqueKeysWithValues: plan.steps.map { ($0.bulb.id, $0.commands) })
+        #expect(commands["demo-1"] == [.power(false)] && commands["demo-3"] == [.power(false)])
+        #expect(commands["demo-4"] == [.power(true), .rgb(0x0000FF), .brightness(30)])
+        #expect(plan.steps.count == 4)
+
+        // Andere Stimmungen und Räume bleiben, wie sie waren: nur die Lampe, die an ist.
+        let cozy = try LightPlanner.plan(.preset(.cozy), target: living, config: config, states: states)
+        #expect(cozy.steps.map(\.bulb.id) == ["demo-1", "demo-2", "demo-3"])
+
+        // Eine Lampe ohne eigene Einstellung bekommt in so einem Raum das vorgesehene Licht und geht dafür an.
+        config.tune(floor.id, in: .film, to: nil)
+        let mixed = try LightPlanner.plan(.preset(.film), target: living, config: config, states: states)
+        #expect(mixed.steps.last?.commands == [.power(true), .rgb(0x5B2BFF), .brightness(25)])
+        #expect(config.isTuned(.film, for: living) && !config.isTuned(.cozy, for: living))
+        #expect(!config.isTuned(.film, for: room("Küche", in: config)))
+    }
+
+    @Test func tunedPlugJoinsThePreset() throws {
+        var config = config
+        let living = room("Wohnzimmer", in: config)
+        config.add(plug: .plug(id: "p1", name: "Kommode"), to: config.rooms[0].id)
+        let plug = try #require(config.lamps.last)
+        let plugID = try #require(plug.bulbIDs.first)
+        let states = ["demo-4": on, plugID: on]
+        #expect(try !LightPlanner.plan(.preset(.film), target: living, config: config, states: states).steps.contains { $0.bulb.id == plugID })
+        config.tune(plug.id, in: .film, to: .off)
+        let plan = try LightPlanner.plan(.preset(.film), target: living, config: config, states: states)
+        #expect(plan.steps.last?.bulb.id == plugID && plan.steps.last?.commands == [.power(false)])
+        #expect(plan.steps.count == 5, "Die Deckenlampe macht mit, weil im Raum etwas eingestellt ist")
+    }
+
+    @Test func customSceneIsEditedPerLamp() throws {
+        var config = config
+        let ceiling = config.lamps[0], floor = config.lamps[1]
+        var scene = CustomScene(name: "Essenszeit", bulbs: [:])
+        for id in ["demo-1", "demo-2", "demo-3", "demo-4"] { scene.bulbs[id] = BulbState(isOn: false) }
+        config.scenes = [scene]
+        let mood = LightAction.custom(scene.id)
+        #expect(config.look(of: ceiling, in: mood) == .off && config.look(of: config.lamps[2], in: mood) == nil)
+
+        config.set(LampLook(brightness: 60, kelvin: 2700), for: ceiling, in: mood)
+        #expect(config.look(of: ceiling, in: mood) == LampLook(brightness: 60, kelvin: 2700))
+        config.set(nil, for: floor, in: mood)
+        #expect(config.look(of: floor, in: mood) == nil && config.scenes[0].bulbs["demo-4"] == nil)
+
+        let plan = try LightPlanner.plan(mood, target: .all, config: config, states: ["demo-4": on])
+        #expect(plan.steps.map(\.bulb.id) == ["demo-1", "demo-2", "demo-3"], "Die Stehlampe bleibt in Ruhe")
+        #expect(plan.steps.allSatisfy { $0.commands == [.power(true), .kelvin(2700), .brightness(60)] })
+    }
+
+    @Test func tuningsSurviveReloadAndVanishWithTheLamp() throws {
+        var config = config
+        let floor = config.lamps[1]
+        config.tune(floor.id, in: .film, to: LampLook(brightness: 20, kelvin: 2200))
+        config.tune(floor.id, in: .film, to: LampLook(brightness: 25, kelvin: 2200))
+        #expect(config.tunings.count == 1 && config.tuning(of: floor.id, in: .film)?.brightness == 25)
+        let data = try JSONEncoder().encode(config)
+        #expect(try JSONDecoder().decode(HomeConfig.self, from: data).tunings == config.tunings)
+        config.merge(bulbs: DemoBackend.bulbs.filter { $0.id != "demo-4" })
+        #expect(config.tunings.isEmpty)
+    }
+
+    @Test func lampLookKeepsEitherColorOrWhite() {
+        #expect(LampLook(brightness: 30, rgb: 0x0000FF).kelvin == nil)
+        #expect(LampLook(PresetScene.Look(tone: .kelvin(2300), brightness: 35)) == LampLook(brightness: 35, kelvin: 2300))
+        #expect(LampLook(current: BulbState(isOn: true, brightness: 40, rgb: 0xFF0000)) == LampLook(brightness: 40, rgb: 0xFF0000))
+        #expect(LampLook(current: BulbState(isOn: false, brightness: 40)) == nil)
+        #expect(LampLook.off.bulbState == BulbState(isOn: false))
+        #expect(NamedColor.nearest(to: 0x8E3DFF) == .lila && NamedColor.nearest(to: 0xFF8A3C) == .orange)
+    }
+
     @Test func effectOnlyReachesBulbsThatKnowIt() throws {
         var config = config
         config.effects = ["DEMO": [LightEffect(name: "Aurora", paramID: 1, id: 2)]]

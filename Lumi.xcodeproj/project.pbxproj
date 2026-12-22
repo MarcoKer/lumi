@@ -104,6 +104,7 @@
 		EA9907A0A61C5B99172F7ADC /* GoveeLAN.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C422C0952C473A4BD65E31F /* GoveeLAN.swift */; };
 		EA9AFBA80BB9554C953038C1 /* SleepActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 755B1A2ABB79E10D5E046973 /* SleepActivity.swift */; };
 		EAAB957EDEAFA10B43A4A783 /* HeartPulse.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC900FBEB442A64075EDF45D /* HeartPulse.swift */; };
+		ECF06F5E0056AC1E2F57CB5C /* SceneTuningView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E69E2675487B8BC0BF7FCF24 /* SceneTuningView.swift */; };
 		F0D7ECEBD853CFE36D37CB23 /* HomeKitPlugs.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A04418D8C4B627705EDD65 /* HomeKitPlugs.swift */; };
 		F1EA729070A49A584B560A00 /* SceneDecor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41105C272F066DDEE44CB120 /* SceneDecor.swift */; };
 		F306D2A4BEF6EEC47C15AB02 /* BackgroundUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58C28D7351BF8B8DA3D0AC5F /* BackgroundUpload.swift */; };
@@ -221,6 +222,7 @@
 		DE8517BD7E5879716F02249E /* ClockLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClockLinkTests.swift; sourceTree = "<group>"; };
 		E1A04418D8C4B627705EDD65 /* HomeKitPlugs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeKitPlugs.swift; sourceTree = "<group>"; };
 		E5F1278A494F9D6B69C3B654 /* RoomScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomScene.swift; sourceTree = "<group>"; };
+		E69E2675487B8BC0BF7FCF24 /* SceneTuningView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneTuningView.swift; sourceTree = "<group>"; };
 		EC900FBEB442A64075EDF45D /* HeartPulse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeartPulse.swift; sourceTree = "<group>"; };
 		F12C5B775C0588943C64C5F1 /* WakeUp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WakeUp.swift; sourceTree = "<group>"; };
 		F4234E5E5B26BCC66F185058 /* QueueTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueTests.swift; sourceTree = "<group>"; };
@@ -314,6 +316,7 @@
 				383831B093942BB0A9112063 /* LightDetailView.swift */,
 				2EDAB6FCCADAFA5C1FB81140 /* PlugViews.swift */,
 				127D6C95A1F8DBC12E57D256 /* SceneRow.swift */,
+				E69E2675487B8BC0BF7FCF24 /* SceneTuningView.swift */,
 				1401BDC81229230753E27831 /* SettingsView.swift */,
 				04F661455708096AA70C32EF /* SpeechHelp.swift */,
 				3344D34E2CEAF22885CDB60F /* WelcomeView.swift */,
@@ -537,6 +540,7 @@
 				509B6ED8F4F68236714DFFF5 /* RoomScene.swift in Sources */,
 				087F05EE4298577BF4B1A555 /* SceneDecor.swift in Sources */,
 				151B168BF6E43A6D36FE4FAF /* SceneRow.swift in Sources */,
+				ECF06F5E0056AC1E2F57CB5C /* SceneTuningView.swift in Sources */,
 				78EE0DC072128ADC01C96B71 /* Scenes.swift in Sources */,
 				F94D38ACFA11D76396F87A4B /* SettingsView.swift in Sources */,
 				473BF011F0FE9D7D5E9704BB /* SetupFile.swift in Sources */,

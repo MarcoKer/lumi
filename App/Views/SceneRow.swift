@@ -6,6 +6,8 @@ struct SceneRow: View {
     let target: LightTarget
     @State private var isNaming = false
     @State private var name = ""
+    /// Stimmung, deren Lampen gerade einzeln eingestellt werden.
+    @State private var editedMood: LightAction?
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -13,46 +15,55 @@ struct SceneRow: View {
                 ForEach(model.scenes(for: target)) { scene in
                     tile(scene.name, symbol: scene.symbol, colors: scene.previewRGBs, action: .custom(scene.id))
                         .contextMenu {
-                            Button("Szene löschen", systemImage: "trash", role: .destructive) {
+                            Button("Lampen einzeln einstellen", systemImage: "slider.horizontal.3") { editedMood = .custom(scene.id) }
+                            Button("Stimmung löschen", systemImage: "trash", role: .destructive) {
                                 model.update { $0.scenes.removeAll { $0.id == scene.id } }
                             }
                         }
                 }
-                ForEach(PresetScene.allCases, id: \.self) { scene in
-                    tile(scene.title, symbol: scene.symbol, colors: scene.previewRGBs, action: .preset(scene))
+                ForEach(PresetScene.allCases) { scene in
+                    tile(scene.title, symbol: scene.symbol, colors: scene.previewRGBs, action: .preset(scene),
+                         isTuned: model.config.isTuned(scene, for: target))
+                        .contextMenu {
+                            Button("Lampen einzeln einstellen", systemImage: "slider.horizontal.3") { editedMood = .preset(scene) }
+                        }
                 }
                 Button { isNaming = true } label: {
                     VStack(alignment: .leading) {
                         Image(systemName: "plus").font(.title3.weight(.semibold))
                         Spacer()
-                        Text("Licht sichern").font(.subheadline.weight(.semibold))
+                        Text("Eigene Stimmung").font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
                     }
                     .sceneTile()
                     .background(.primary.opacity(0.07), in: .rect(cornerRadius: 22))
                 }
                 .buttonStyle(.plain)
-                .disabled(!model.summary(of: target).isOn)
-                .accessibilityHint("Speichert das aktuelle Licht als eigene Szene")
+                .accessibilityHint("Legt eine eigene Stimmung an, bei der du jede Lampe einzeln einstellst")
             }
             .padding(.horizontal, 16)
         }
         .scrollIndicators(.hidden)
         .scrollClipDisabled()
         .padding(.horizontal, -16)
-        .alert("Aktuelles Licht sichern", isPresented: $isNaming) {
-            TextField("z. B. Spieleabend", text: $name)
-            Button("Sichern") {
+        .sheet(item: $editedMood) { SceneTuningView(mood: $0, target: target) }
+        .alert("Eigene Stimmung", isPresented: $isNaming) {
+            TextField("z. B. Essenszeit", text: $name)
+            Button("Weiter") {
                 let trimmed = name.trimmingCharacters(in: .whitespaces)
-                if !trimmed.isEmpty { model.saveScene(named: trimmed, symbol: "sparkles", for: target) }
+                if !trimmed.isEmpty {
+                    let scene = model.saveScene(named: trimmed, symbol: "sparkles", for: target)
+                    editedMood = .custom(scene.id)
+                }
                 name = ""
             }
             Button("Abbrechen", role: .cancel) { name = "" }
         } message: {
-            Text("Unter diesem Namen findest du die Szene hier und bei Siri.")
+            Text("Lumi übernimmt das Licht von jetzt. Danach stellst du jede Lampe einzeln ein. Den Namen versteht auch Siri.")
         }
     }
 
-    private func tile(_ title: String, symbol: String, colors: [Int], action: LightAction) -> some View {
+    /// - Parameter isTuned: Zeigt an, dass Lampen hier bei dieser Stimmung etwas Eigenes machen.
+    private func tile(_ title: String, symbol: String, colors: [Int], action: LightAction, isTuned: Bool = false) -> some View {
         let styles = colors.map { LightStyle(rgb: $0) }
         let foreground = styles.first?.foreground ?? .white
         return Button { model.perform(action, on: target) } label: {
@@ -68,6 +79,15 @@ struct SceneRow: View {
                                startPoint: .bottomLeading, endPoint: .topTrailing),
                 in: .rect(cornerRadius: 22)
             )
+            .overlay(alignment: .topTrailing) {
+                if isTuned {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.caption2.weight(.bold))
+                        .padding(12)
+                        .accessibilityLabel("Lampen einzeln eingestellt")
+                }
+            }
+            .contentShape(.contextMenuPreview, .rect(cornerRadius: 22))
         }
         .buttonStyle(.squish)
         .sensoryFeedback(.impact(flexibility: .soft), trigger: model.summary(of: target).displayRGB)

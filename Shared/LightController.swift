@@ -53,7 +53,9 @@ enum LightPlanner {
     static func plan(
         _ action: LightAction, target: LightTarget, config: HomeConfig, states: [String: BulbState]
     ) throws -> LightPlan {
-        let lamps = config.lamps(for: target)
+        var lamps = config.lamps(for: target)
+        // Eine Steckdose, die sonst nicht mitschaltet, macht mit, wenn die Stimmung ausdrücklich etwas für sie vorsieht.
+        lamps += config.allLamps(in: target).filter { lamp in !lamps.contains(lamp) && config.look(of: lamp, in: action) != nil }
         guard !lamps.isEmpty else { throw LightError.nothingFound }
 
         if action == .on || action == .off {
@@ -66,12 +68,22 @@ enum LightPlanner {
             return plan(scene, bulbs: lamps.flatMap(config.bulbs), states: states)
         }
 
-        // Alles Weitere können nur Lampen.
+        // Alles Weitere können nur Lampen. Eine Steckdose macht nur mit, wenn die Stimmung für sie eigens an oder aus sagt.
+        var plugSteps: [LightPlan.Step] = []
+        if case .preset(let scene) = action {
+            for plug in lamps where config.isPlug(plug) {
+                guard let tuned = config.tuning(of: plug.id, in: scene) else { continue }
+                plugSteps += config.bulbs(of: plug).map { .init(bulb: $0, commands: [.power(tuned.isOn)]) }
+            }
+        }
         let lights = lamps.filter { !config.isPlug($0) }
-        guard !lights.isEmpty else { return LightPlan() }
+        guard !lights.isEmpty else { return LightPlan(steps: plugSteps) }
 
         // Farbe und Helligkeit betreffen die Lampen, die an sind. Ist im genannten Raum alles aus, gehen sie an.
-        var affected = lights.filter { LightSummary(lamps: [$0], states: states).isOn }
+        // In einem Raum mit eigenen Einstellungen für die Stimmung macht jede Lampe mit, so wie es dort festgelegt ist.
+        var tunedRooms: Set<UUID?> = []
+        if case .preset(let scene) = action { tunedRooms = config.tunedRoomIDs(scene, among: lamps) }
+        var affected = lights.filter { tunedRooms.contains($0.roomID) || LightSummary(lamps: [$0], states: states).isOn }
         if affected.isEmpty {
             var isScene = false
             if case .preset = action { isScene = true }
@@ -80,15 +92,24 @@ enum LightPlanner {
         }
 
         // Pro Lampe einen gemeinsamen Wert, damit mehrere Birnen in einer Lampe gleich aussehen.
-        var looks: [PresetScene.Look] = []
-        if case .preset(let scene) = action { looks = scene.looks(for: affected, in: config) }
-        let steps = affected.enumerated().flatMap { index, lamp -> [LightPlan.Step] in
+        var looks: [UUID: PresetScene.Look] = [:]
+        var switchedOff: Set<UUID> = []
+        if case .preset(let scene) = action {
+            let plain = affected.filter { config.tuning(of: $0.id, in: scene) == nil }
+            for (lamp, look) in zip(plain, scene.looks(for: plain, in: config)) { looks[lamp.id] = look }
+            for lamp in affected {
+                guard let tuned = config.tuning(of: lamp.id, in: scene) else { continue }
+                if tuned.isOn { looks[lamp.id] = tuned.look } else { switchedOff.insert(lamp.id) }
+            }
+        }
+        let steps = affected.flatMap { lamp -> [LightPlan.Step] in
+            if switchedOff.contains(lamp.id) { return config.bulbs(of: lamp).map { .init(bulb: $0, commands: [.power(false)]) } }
             let current = LightSummary(lamps: [lamp], states: states)
             return config.bulbs(of: lamp).compactMap { bulb in
                 let commands: [BulbCommand]
                 switch action {
                 case .preset:
-                    commands = supported(looks[index], by: bulb)
+                    commands = looks[lamp.id].map { supported($0, by: bulb) } ?? []
                 case .effect(let name):
                     commands = (config.effects[bulb.sku] ?? []).filter { $0.name == name }.prefix(1).map { .effect($0) }
                 default:
@@ -99,7 +120,7 @@ enum LightPlanner {
                 return .init(bulb: bulb, commands: isOn ? commands : [.power(true)] + commands)
             }
         }
-        return LightPlan(steps: steps)
+        return LightPlan(steps: steps + plugSteps)
     }
 
     private static func plan(_ scene: CustomScene, bulbs: [Bulb], states: [String: BulbState]) -> LightPlan {

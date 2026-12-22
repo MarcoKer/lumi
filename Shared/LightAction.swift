@@ -56,6 +56,18 @@ enum NamedColor: String, CaseIterable, Hashable, Sendable {
     }
 }
 
+extension NamedColor {
+    /// Die Farbe mit dem ähnlichsten Farbton, für Beschreibungen wie „Blau, 30 %“.
+    static func nearest(to rgb: Int) -> NamedColor {
+        let hue = ColorMath.hueSaturation(rgb).hue
+        func distance(_ color: NamedColor) -> Double {
+            let delta = abs(ColorMath.hueSaturation(color.rgb).hue - hue)
+            return min(delta, 1 - delta)
+        }
+        return allCases.min { distance($0) < distance($1) } ?? .rot
+    }
+}
+
 enum LightAction: Hashable, Sendable {
     case on, off, brighter, dimmer, warmer, cooler
     /// „Dimmen“: deutlich dunkler, nicht nur eine Stufe.
