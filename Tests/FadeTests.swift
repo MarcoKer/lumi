@@ -75,6 +75,26 @@ struct FadeTests {
         #expect(litHalfway == Set([fixture[0].id, fixture[1].id, fixture[2].id, floorLamp[0].id]))
     }
 
+    /// Macht eine Stehlampe den Anfang, bleiben die Birnen erst aus und kommen gegen Ende nacheinander dazu.
+    @Test func bulbsWaitWhileTheFloorLampLeads() throws {
+        var floorLamp = DemoBackend.bulbs[3]
+        floorLamp.segments = 15
+        let fixture = Array(DemoBackend.bulbs.prefix(3))
+        let steps = Fade.sunrise(for: [fixture, [floorLamp]], duration: 1200)
+        func start(_ bulb: Bulb) throws -> TimeInterval { try #require(steps.filter { $0.bulb.id == bulb.id }.map(\.delay).min()) }
+        #expect(try start(floorLamp) < 1)
+        let starts = try fixture.map(start)
+        #expect(zip(starts, [720.0, 880, 1040]).allSatisfy { abs($0 - $1) < 1 }, "\(starts)")
+        // Alle enden zur Weckzeit bei der Zielhelligkeit.
+        for bulb in fixture {
+            let curve = Curve(steps.filter { $0.bulb.id == bulb.id })
+            #expect(curve.points.last?.level == 10 && abs((curve.points.last?.time ?? 0) - 1200) < 1, "\(bulb.name)")
+        }
+        // Ohne Stehlampe wartet niemand.
+        let plain = Fade.sunrise(for: [fixture], duration: 1200)
+        #expect(try #require(plain.filter { $0.bulb.id == fixture[0].id }.map(\.delay).min()) == 0)
+    }
+
     /// Eine Stehlampe mit Abschnitten geht nicht auf einmal an, sondern füllt sich von unten nach oben.
     @Test func segmentedLampFillsFromTheBottom() throws {
         var lamp = DemoBackend.bulbs[3]
@@ -87,19 +107,23 @@ struct FadeTests {
         let dark = lit(Array(steps.prefix(3)), 0)
         #expect(dark.flatMap { $0 }.sorted() == Array(0..<15) && dark.allSatisfy { $0.count <= 7 })
         #expect(try #require(steps.first { $0.command == .power(true) }).delay >= 2)
-        // Von unten nach oben, Abschnitt für Abschnitt, bis zum Ende alle.
+        // Von unten nach oben, Abschnitt für Abschnitt: erst glimmen, einen Schritt später voll, am Ende alle.
+        let glows = steps.filter { if case .segments(_, 35) = $0.command { true } else { false } }
         let fills = steps.filter { if case .segments(_, 100) = $0.command { true } else { false } }
-        #expect(lit(fills, 100).flatMap { $0 } == Array(0..<15))
+        #expect(lit(glows, 35).flatMap { $0 } == Array(0..<15) && lit(fills, 100).flatMap { $0 } == Array(0..<15))
         #expect(fills.count == 15 && fills.last?.delay == 1200)
         #expect(zip(fills, fills.dropFirst()).allSatisfy { $1.delay - $0.delay >= 24 })
-        // Die Helligkeit bleibt bei der Zielhelligkeit, kein Farbverlauf.
-        let levels = steps.compactMap { if case .brightness(let v) = $0.command { v } else { nil } }
-        #expect(levels == [5, 10])
+        #expect(zip(glows, fills).allSatisfy { $0.delay < $1.delay })
+        // Ganz dunkel los, dann stufenweise bis zur Zielhelligkeit, kein Farbverlauf.
+        let levels = steps.sorted { $0.delay < $1.delay }.compactMap { if case .brightness(let v) = $0.command { v } else { nil } }
+        #expect(levels.first == 1 && levels.last == 10 && levels == levels.sorted() && levels.count <= 7)
         #expect(!steps.contains { if case .rgb = $0.command { true } else { false } })
-        // Kurzer Probelauf: weniger Schritte, am Ende trotzdem alles an.
+        // Kurzer Probelauf: feinere Schritte als morgens, ohne Glimmen, am Ende trotzdem alles an.
         let trial = Fade.sunrise(for: [lamp], duration: 120)
         let trialFills = lit(trial.filter { if case .segments(_, 100) = $0.command { true } else { false } }, 100)
-        #expect(trialFills.count < 15 && trialFills.flatMap { $0 } == Array(0..<15))
+        #expect((8...14).contains(trialFills.count) && trialFills.flatMap { $0 } == Array(0..<15))
+        #expect(!trial.contains { if case .segments(_, 35) = $0.command { true } else { false } })
+        #expect(trial.filter { $0.bulb.id == lamp.id }.count <= 24, "\(trial.count) Befehle")
         #expect(Fade.allSegmentsOn(lamp).count == 3)
     }
 

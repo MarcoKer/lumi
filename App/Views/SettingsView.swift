@@ -155,7 +155,7 @@ private struct WakeUpSection: View {
         } header: {
             Text("Aufwachlicht")
         } footer: {
-            Text("Wird in kleinen Schritten gleichmäßig hell, in warmem Gelb wie bei „Alltag“. Hat eine Leuchte mehrere Birnen, geht zuerst eine an, die übrigen kommen nach und nach dazu. Schaltest du die Lampe selbst, endet der Verlauf. iOS schickt die Befehle, auch bei gesperrtem iPhone. Lumi dafür nicht im App-Umschalter wegwischen.")
+            Text("Wird in kleinen Schritten gleichmäßig hell, in warmem Gelb wie bei „Alltag“. Eine Stehlampe mit Abschnitten macht den Anfang allein und füllt sich von unten nach oben, die anderen Leuchten kommen gegen Ende dazu, Birne für Birne. Schaltest du die Lampe selbst, endet der Verlauf. iOS schickt die Befehle, auch bei gesperrtem iPhone. Lumi dafür nicht im App-Umschalter wegwischen.")
         }
     }
 }

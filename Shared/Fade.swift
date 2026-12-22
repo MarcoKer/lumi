@@ -36,22 +36,30 @@ enum Fade {
     ///
     /// Jede Leuchte beginnt mit einer Birne. Hat sie mehrere, kommen die übrigen nach und nach dazu,
     /// denn vier Birnen in einer Leuchte sind schon bei 1 Prozent zusammen zu hell.
+    /// Gibt es eine Stehlampe mit Abschnitten, macht sie den Anfang allein, wie das erste Tageslicht;
+    /// die anderen Leuchten kommen erst im letzten Teil dazu.
     static func sunrise(for groups: [[Bulb]], duration: TimeInterval, peak: Int = 10) -> [FadeStep] {
         let peak = min(max(peak, 1), 100)
         let total = groups.reduce(0) { $0 + $1.count }
         // Bei vielen Birnen etwas gröber, sonst werden es zu viele Befehle für iOS und Govee.
         let coarsest = duration / Double(min(max(240 / max(total, 1), 40), 100))
+        let hasFillers = groups.contains { $0.contains(where: \.fillsBySegments) }
         var slot = 0
         return groups.flatMap { bulbs in
-            bulbs.enumerated().flatMap { index, bulb in
+            let offset = hasFillers && !bulbs.contains(where: \.fillsBySegments) ? duration * lateStart : 0
+            let window = duration - offset
+            return bulbs.enumerated().flatMap { index, bulb in
                 // Jede Birne einen Augenblick versetzt, auch am Ende: Was zur selben Zeit fällig ist, schickt iOS
                 // gleichzeitig, und Govee nimmt höchstens 12 Befehle pro Sekunde an.
                 let shift = Double(slot) * 0.2
                 slot += 1
-                return rise(bulb, from: shift + duration * Double(index) / Double(bulbs.count), to: duration + shift, peak: peak, coarsest: coarsest)
+                return rise(bulb, from: shift + offset + window * Double(index) / Double(bulbs.count), to: duration + shift, peak: peak, coarsest: coarsest)
             }
         }
     }
+
+    /// Ab hier kommen die übrigen Leuchten dazu, wenn eine Stehlampe den Anfang macht.
+    static let lateStart = 0.6
 
     /// Eine Birne allein, zum Beispiel für Tests.
     static func sunrise(for bulbs: [Bulb], duration: TimeInterval, peak: Int = 10) -> [FadeStep] {
@@ -94,29 +102,47 @@ enum Fade {
         return steps
     }
 
-    /// Stehlampen mit Abschnitten gehen nicht auf einmal an, sondern füllen sich von unten nach oben.
+    /// Stehlampen mit Abschnitten gehen nicht auf einmal an, sondern füllen sich langsam von unten nach oben.
+    ///
+    /// Es beginnt ganz dunkel: ein Abschnitt bei 1 Prozent. Jeder neue Abschnitt glimmt erst und leuchtet
+    /// einen Schritt später voll, und die Gesamthelligkeit steigt nebenher bis zur Zielhelligkeit.
     private static func fill(_ bulb: Bulb, from start: TimeInterval, to end: TimeInterval, peak: Int) -> [FadeStep] {
         let segments = bulb.segments ?? 0
         // Erst alle Abschnitte dunkel, dann an: So blitzt beim Einschalten nichts auf.
         var steps = self.segments(0..<segments, brightness: 0, of: bulb, at: start)
         steps.append(.init(delay: start + 2, bulb: bulb, command: .power(true)))
-        steps.append(.init(delay: start + 4, bulb: bulb, command: .brightness(max(1, peak / 2))))
+        steps.append(.init(delay: start + 4, bulb: bulb, command: .brightness(1)))
         if bulb.supportsKelvin { steps.append(.init(delay: start + 6, bulb: bulb, command: .kelvin(bulb.clampKelvin(2700)))) }
         let span = end - start - 8
         guard span > 8 else { return steps + self.segments(0..<segments, brightness: 100, of: bulb, at: end) }
 
-        // Ein Abschnitt alle 24 Sekunden, bei kurzen Verläufen mehrere auf einmal, sonst wird es Govee zu viel.
-        let count = min(segments, max(1, Int(span / 24)))
+        // Morgens ein Abschnitt nach dem anderen, erst glimmend. Im kurzen Probelauf mehrere auf einmal und
+        // ohne Glimmen, sonst werden es zu viele Befehle für Govee.
+        let isLong = span >= 600
+        let count = min(segments, max(1, Int(span / (isLong ? 24 : 12))))
+        let slots = Double(isLong ? count + 1 : count)
         let perStep = Int((Double(segments) / Double(count)).rounded(.up))
         var lit = 0
         for step in 1...count {
             let upper = step == count ? segments : min(segments, lit + perStep)
             guard upper > lit else { continue }
-            steps += self.segments(lit..<upper, brightness: 100, of: bulb, at: start + 8 + span * Double(step) / Double(count))
+            let time = start + 8 + span * Double(step) / slots
+            if isLong {
+                steps += self.segments(lit..<upper, brightness: 35, of: bulb, at: time)
+                steps += self.segments(lit..<upper, brightness: 100, of: bulb, at: start + 8 + span * Double(step + 1) / slots)
+            } else {
+                steps += self.segments(lit..<upper, brightness: 100, of: bulb, at: time)
+            }
             lit = upper
         }
-        // Zur Hälfte die volle Zielhelligkeit, versetzt zu den Abschnitten.
-        if peak > 1 { steps.append(.init(delay: start + 8 + span / 2 + 1, bulb: bulb, command: .brightness(peak))) }
+        // Die Gesamthelligkeit steigt in wenigen Stufen, jeweils eine Sekunde vor den Abschnitten.
+        let levels = min(peak - 1, 5)
+        if levels > 0 {
+            for index in 1...levels {
+                let level = 1 + Int((Double(peak - 1) * Double(index) / Double(levels)).rounded())
+                steps.append(.init(delay: start + 8 + span * Double(index) / Double(levels) - 1, bulb: bulb, command: .brightness(level)))
+            }
+        }
         return steps
     }
 
