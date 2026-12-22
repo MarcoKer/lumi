@@ -19,6 +19,8 @@ final class AppModel {
     /// Stand des Zeitplans für die Steckdose bei der Home-Zentrale.
     private(set) var plugHub: HomeKitPlugs.HubState?
     private(set) var plugProblem: String?
+    /// Läuft gerade ein Abgleich mit der Home-Zentrale, wartet der nächste darauf.
+    private var plugSyncTask: Task<Void, Never>?
     /// Zählt hoch bei jedem gesendeten Herz, für die Animation.
     private(set) var heartsSent = 0
     var isShowingError = false
@@ -430,6 +432,19 @@ final class AppModel {
     /// Bringt den Zeitplan der Steckdose bei der Home-Zentrale auf den Stand von Wecker und Einstellungen.
     /// Nur, wenn eine Steckdose gewählt ist oder noch etwas von Lumi dort liegt, sonst fragt iOS grundlos nach Apple Home.
     func syncPlugSchedule() async {
+        // Der Wecker-Kurzbefehl und das Nach-vorn-Kommen melden sich oft gleichzeitig. Zwei Läufe zugleich
+        // legen dieselben Automationen doppelt an („Objekt ist bereits vorhanden“), also nacheinander.
+        let previous = plugSyncTask
+        let task = Task { [weak self] in
+            await previous?.value
+            await self?.applyPlugSchedule()
+        }
+        plugSyncTask = task
+        await task.value
+        if plugSyncTask == task { plugSyncTask = nil }
+    }
+
+    private func applyPlugSchedule() async {
         let plan = PlugPlan.make(for: wakeUp, config: config)
         guard plan != nil || HomeKitPlugs.hasStoredPlan else { return }
         do {
