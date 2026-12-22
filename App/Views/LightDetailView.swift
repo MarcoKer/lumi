@@ -95,7 +95,8 @@ struct LightDetailView: View {
             if case .room(let id) = target {
                 LivingScene(
                     kind: .init(symbol: model.config.room(id)?.symbol ?? ""), isOn: summary.isOn, rgb: summary.displayRGB,
-                    pokedAt: pokedAt, scale: 1.45, trailing: nil, decor: SceneDecor.current(config: model.config)
+                    pokedAt: pokedAt, scale: 1.45, trailing: nil, decor: SceneDecor.current(config: model.config),
+                    mood: model.mood(for: target)
                 )
                 .frame(height: 186)
                 .onTapGesture { pokedAt = .now }

@@ -102,9 +102,12 @@ Was Siri an Lumi weitergegeben hat, steht im Govee-Protokoll in den Einstellunge
 ## Szenen, Effekte und Timer
 
 - **Stimmungen**: acht fertige. „Alltag“ ist im Wohnzimmer warm (2700 K) und im Büro neutral (4000 K), „Filmabend“ macht
-  Deckenlampen ganz dunkel und warm. Lange auf eine Stimmung drücken, dann „Lampen einzeln einstellen“: Jede Lampe im Raum
+  Deckenlampen ganz dunkel und warm. Eine Stimmung schaltet alle Lampen im Raum, auch die, die gerade aus sind. Lange auf eine Stimmung drücken, dann „Lampen einzeln einstellen“: Jede Lampe im Raum
   bekommt „wie vorgesehen“, „aus“ oder ein eigenes Licht mit Farbe und Helligkeit. So bleibt beim Filmabend die Deckenlampe
   aus, während die Dekolampen leuchten. Das gilt auch, wenn Siri oder das Widget die Stimmung schaltet.
+  Die Zeichnung des Raums zeigt die Stimmung mit: Beim Filmabend läuft der Fernseher, bei „Gemütlich“ hängt eine Lichterkette
+  und Kerzen stehen im Fenster, bei „Romantisch“ steigen Herzen auf, bei „Sonnenuntergang“ färbt sich der Himmel, andere
+  Stimmungen hängen als Bild mit ihrem Symbol an der Wand. Jeder weitere Wunsch an den Raum räumt das wieder weg.
 - **Eigene Stimmungen**: „Eigene Stimmung“ fragt nach einem Namen wie „Essenszeit“, übernimmt das Licht von jetzt und öffnet
   dieselbe Liste: Welche Lampe geht an, in welcher Farbe, welche bleibt aus. Name und Symbol lassen sich dort ändern, Siri
   versteht den Namen („Lumi Essenszeit“). Steckdosen aus Apple Home können in einer Stimmung an- oder ausgehen, auch wenn

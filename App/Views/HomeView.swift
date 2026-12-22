@@ -161,7 +161,7 @@ struct LightCard: View {
         .foregroundStyle(foreground)
         .background {
             LivingScene(kind: .init(symbol: symbol), isOn: summary.isOn, rgb: summary.displayRGB,
-                        decor: SceneDecor.current(config: model.config))
+                        decor: SceneDecor.current(config: model.config), mood: model.mood(for: target))
         }
         .overlay(alignment: .topTrailing) { PowerButton(name: name, target: target).padding(14) }
         .clipShape(.rect(cornerRadius: 30))

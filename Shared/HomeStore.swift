@@ -46,6 +46,40 @@ struct HomeStore: Sendable {
         }
     }
 
+    // MARK: Stimmung je Raum
+
+    private var moodsURL: URL { directory.appending(path: "moods.json") }
+
+    /// Zuletzt eingeschaltete Stimmung je Raum, für die Zeichnungen. Schlüssel ist die Raum-ID.
+    func loadMoods() -> [UUID: LightAction] {
+        let raw: [String: String] = read(moodsURL) ?? [:]
+        var moods: [UUID: LightAction] = [:]
+        for (key, value) in raw {
+            if let id = UUID(uuidString: key), let action = LightAction(id: value) { moods[id] = action }
+        }
+        return moods
+    }
+
+    /// Merkt sich eine Stimmung für die Räume, deren Lampen sie schaltet. Jeder andere Wunsch an einen Raum oder an alles
+    /// beendet sie dort. Eine einzelne Lampe ändert das Bild nicht: Beim Film darf die Deckenlampe ausgehen.
+    func noteMood(_ action: LightAction, for target: LightTarget, bulbIDs: Set<String>, config: HomeConfig) {
+        if case .lamp = config.resolve(target) { return }
+        let rooms = config.rooms.filter { room in
+            config.lamps(in: room.id).contains { !bulbIDs.isDisjoint(with: $0.bulbIDs) }
+        }
+        guard !rooms.isEmpty else { return }
+        var isScene = false
+        switch action {
+        case .preset, .custom: isScene = true
+        default: break
+        }
+        Self.lock.withLock {
+            var raw: [String: String] = read(moodsURL) ?? [:]
+            for room in rooms { raw[room.id.uuidString] = isScene ? action.id : nil }
+            write(raw, to: moodsURL)
+        }
+    }
+
     // MARK: Nach dem Einschlafen
 
     private var resumeURL: URL { directory.appending(path: "resume.json") }
@@ -131,6 +165,7 @@ struct HomeStore: Sendable {
         try? FileManager.default.removeItem(at: timersURL)
         try? FileManager.default.removeItem(at: wakeUpURL)
         try? FileManager.default.removeItem(at: resumeURL)
+        try? FileManager.default.removeItem(at: moodsURL)
     }
 
     private func read<Value: Decodable>(_ url: URL) -> Value? {

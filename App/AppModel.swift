@@ -9,6 +9,8 @@ final class AppModel {
     private(set) var config: HomeConfig
     private(set) var states: [String: BulbState]
     private(set) var timers: [SleepTimer]
+    /// Zuletzt eingeschaltete Stimmung je Raum, damit die Zeichnung dazu passt.
+    private(set) var moods: [UUID: LightAction]
     private var timerTask: Task<Void, Never>?
     private var fadeTask: Task<Void, Never>?
     private(set) var wakeUp: WakeUpAlarm
@@ -39,6 +41,7 @@ final class AppModel {
         config = store.loadConfig()
         states = store.loadStates()
         timers = store.loadTimers()
+        moods = store.loadMoods()
         wakeUp = store.loadWakeUp()
         WatchSync.shared.start()
         // Der Stopp-Knopf auf dem Sperrbildschirm läuft außerhalb der Oberfläche.
@@ -59,6 +62,12 @@ final class AppModel {
 
     func summary(of target: LightTarget) -> LightSummary {
         LightSummary(lamps: config.lamps(for: target), states: states)
+    }
+
+    /// Was die Zeichnung eines Raums gerade zeigt.
+    func mood(for target: LightTarget) -> SceneMood? {
+        guard case .room(let id) = target, let action = moods[id] else { return nil }
+        return SceneMood(action, config: config)
     }
 
     /// Bleibt bestehen, damit nicht jeder Reglerschritt Einrichtung und Schlüsselbund neu liest.
@@ -116,6 +125,7 @@ final class AppModel {
         for timer in timers { cancelTimer(timer) }
         store.reset()
         states = [:]
+        moods = [:]
         update { $0 = HomeConfig() }
     }
 
@@ -162,6 +172,7 @@ final class AppModel {
         store.settleTimers()
         adopt(store.loadStates())
         timers = store.loadTimers()
+        moods = store.loadMoods()
         wakeUp = store.loadWakeUp()
         watchTimers()
         LumiShortcuts.updateAppShortcutParameters()
@@ -213,6 +224,7 @@ final class AppModel {
     func syncStates() {
         adopt(store.loadStates())
         timers = store.loadTimers()
+        moods = store.loadMoods()
         watchTimers()
     }
 
@@ -234,6 +246,8 @@ final class AppModel {
             states.merge(plan.applied(to: states)) { _, new in new }
             openCommands += 1
             let bulbIDs = Set(plan.steps.map(\.bulb.id))
+            store.noteMood(action, for: target, bulbIDs: bulbIDs, config: config)
+            moods = store.loadMoods()
             finishInBackground { [self] in
                 async let fading = Fades.interrupt(bulbIDs)
                 var failure: (any Error)?

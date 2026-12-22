@@ -80,14 +80,12 @@ enum LightPlanner {
         guard !lights.isEmpty else { return LightPlan(steps: plugSteps) }
 
         // Farbe und Helligkeit betreffen die Lampen, die an sind. Ist im genannten Raum alles aus, gehen sie an.
-        // In einem Raum mit eigenen Einstellungen für die Stimmung macht jede Lampe mit, so wie es dort festgelegt ist.
-        var tunedRooms: Set<UUID?> = []
-        if case .preset(let scene) = action { tunedRooms = config.tunedRoomIDs(scene, among: lamps) }
-        var affected = lights.filter { tunedRooms.contains($0.roomID) || LightSummary(lamps: [$0], states: states).isOn }
+        // Eine Stimmung ist das ganze Bild: Sie schaltet jede Lampe, auch eine, die gerade aus ist.
+        var isScene = false
+        if case .preset = action { isScene = true }
+        var affected = isScene ? lights : lights.filter { LightSummary(lamps: [$0], states: states).isOn }
         if affected.isEmpty {
-            var isScene = false
-            if case .preset = action { isScene = true }
-            guard isScene || (config.resolve(target) != .all && !action.isOnlyDimming) else { throw LightError.noLampOn }
+            guard config.resolve(target) != .all, !action.isOnlyDimming else { throw LightError.noLampOn }
             affected = lights
         }
 
@@ -311,6 +309,7 @@ struct LightController: Sendable {
         }
         let plan = try LightPlanner.plan(action, target: target, config: config, states: states, resume: store.loadResume())
         guard !plan.steps.isEmpty else { throw LightError.unsupported }
+        store.noteMood(action, for: target, bulbIDs: Set(plan.steps.map(\.bulb.id)), config: config)
         #if LUMI_APP
         // Wer selbst schaltet, hat Vorrang vor Einschlafen und Aufwachen.
         let bulbIDs = Set(plan.steps.map(\.bulb.id))

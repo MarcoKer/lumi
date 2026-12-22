@@ -180,11 +180,6 @@ extension HomeConfig {
         allLamps(in: target).contains { tuning(of: $0.id, in: scene) != nil }
     }
 
-    /// Räume, in denen bei dieser Stimmung jede Lampe mitmacht, auch eine, die gerade aus ist.
-    func tunedRoomIDs(_ scene: PresetScene, among lamps: [Lamp]) -> Set<UUID?> {
-        Set(lamps.filter { tuning(of: $0.id, in: scene) != nil }.map(\.roomID))
-    }
-
     /// Was eine Lampe in einer Stimmung macht: ihre eigene Einstellung in einer fertigen, ihr Licht in einer eigenen Szene.
     /// `nil`: die fertige Stimmung entscheidet selbst, die eigene Szene lässt die Lampe in Ruhe.
     func look(of lamp: Lamp, in mood: LightAction) -> LampLook? {

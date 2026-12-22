@@ -33,6 +33,8 @@ struct RoomScene: View, Animatable {
     /// Schiebt das Zimmer nach unten, wenn die Fläche höher als breit ist.
     var drop: CGFloat = 0
     var decor = SceneDecor()
+    /// Eingeschaltete Stimmung: Fernseher, Kerzen, Lichterkette oder ein Bild an der Wand.
+    var mood: SceneMood?
 
     nonisolated var animatableData: Double {
         get { lit }
@@ -41,7 +43,7 @@ struct RoomScene: View, Animatable {
 
     var body: some View {
         Canvas { context, size in
-            var painter = ScenePainter(context: context, lit: min(max(lit, 0), 1), rgb: rgb, time: time, decor: decor)
+            var painter = ScenePainter(context: context, lit: min(max(lit, 0), 1), rgb: rgb, time: time, decor: decor, mood: mood)
             painter.background(size, floor: 112 * scale + drop)
             let width = 210 * scale
             painter.c.translateBy(x: trailing.map { size.width - width - $0 } ?? (size.width - width) / 2, y: drop)
@@ -64,6 +66,7 @@ struct LivingScene: View {
     var scale: CGFloat = 1
     var trailing: CGFloat? = 22
     var decor = SceneDecor()
+    var mood: SceneMood?
 
     var body: some View {
         // 15 Bilder pro Sekunde reichen fürs Atmen und Blinzeln, im Hintergrund steht alles still.
@@ -72,7 +75,7 @@ struct LivingScene: View {
                 kind: kind, lit: isOn ? 1 : 0, rgb: rgb,
                 time: reduceMotion ? 1 : timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600),
                 sincePoke: reduceMotion ? nil : pokedAt.map { timeline.date.timeIntervalSince($0) },
-                scale: scale, trailing: trailing, decor: decor
+                scale: scale, trailing: trailing, decor: decor, mood: mood
             )
             .animation(.easeInOut(duration: 0.7), value: isOn)
         }
@@ -118,13 +121,15 @@ private struct ScenePainter {
     let rgb: Int
     let time: Double
     let decor: SceneDecor
+    let mood: SceneMood?
 
-    init(context: GraphicsContext, lit: Double, rgb: Int, time: Double, decor: SceneDecor = SceneDecor()) {
+    init(context: GraphicsContext, lit: Double, rgb: Int, time: Double, decor: SceneDecor = SceneDecor(), mood: SceneMood? = nil) {
         c = context
         self.lit = lit
         self.rgb = rgb
         self.time = time
         self.decor = decor
+        self.mood = mood
     }
 
     private var isAwake: Bool { lit > 0.5 }
@@ -192,6 +197,8 @@ private struct ScenePainter {
         pendant()
         // Im Flur ist dort die Tür.
         if kind != .hall { window() }
+        // An der Wand, also hinter Möbeln und Leuten.
+        if let mood, lit > 0 { wallProps(mood) }
         switch kind {
         case .bedroom: bedroom()
         case .living: living()
@@ -203,6 +210,82 @@ private struct ScenePainter {
         }
         if decor.pumpkin { pumpkin(198, 104) }
         if decor.hearts { garland() }
+        if mood == .romance, lit > 0 {
+            floatingHeart(78, 52)
+            floatingHeart(132, 50, offset: 0.5)
+        }
+    }
+
+    // MARK: Stimmungen
+
+    private func wallProps(_ mood: SceneMood) {
+        // Alles verblasst mit dem Licht.
+        var props = self
+        props.c.opacity = lit
+        switch mood {
+        case .film: props.television()
+        case .cozy:
+            props.fairyLights()
+            props.candles()
+        case .romance:
+            props.candles()
+            if !decor.hearts { props.garland() }
+        default: break
+        }
+        if let symbol = mood.symbol { props.picture(symbol) }
+    }
+
+    /// Bild rechts neben dem Fenster mit dem Symbol der Stimmung. Weiter rechts sitzt in der App der Ein-Aus-Knopf.
+    private func picture(_ symbol: String) {
+        line(curve(142, 11, 164, 11, 153, 2), 0xF6E2CE, 1)
+        fill(box(136, 10, 34, 26, 4), 0x6B5468)
+        fill(box(139, 13, 28, 20, 2.5), 0xFFF6EA)
+        var image = c.resolve(Image(systemName: symbol))
+        image.shading = .color(tone(0x4A3A52))
+        let scale = min(15 / max(image.size.width, 1), 13 / max(image.size.height, 1))
+        let width = image.size.width * scale, height = image.size.height * scale
+        c.draw(image, in: CGRect(x: 153 - width / 2, y: 23 - height / 2, width: width, height: height))
+    }
+
+    /// Fernseher rechts neben dem Fenster, der bläulich flackert.
+    private func television() {
+        let flicker = 0.55 + 0.45 * abs(sin(time * 6.3) * sin(time * 2.1 + 1))
+        let glow = Color(rgb: 0x7FB7FF)
+        c.fill(oval(152, 30, 46, 36), with: .radialGradient(
+            Gradient(colors: [glow.opacity(0.3 * flicker), .clear]), center: CGPoint(x: 152, y: 30), startRadius: 8, endRadius: 46))
+        fill(box(132, 12, 40, 30, 4), 0x2B2638)
+        c.fill(box(135, 15, 34, 24, 2.5), with: .linearGradient(
+            Gradient(colors: [glow.opacity(flicker), Color(rgb: 0x3C5BD8).opacity(flicker * 0.9)]),
+            startPoint: CGPoint(x: 135, y: 15), endPoint: CGPoint(x: 169, y: 39)))
+        // Ein paar helle Flecken, als liefe etwas.
+        for (dx, dy, r) in [(-10.0, -3.0, 5.0), (6, 4, 7), (11, -6, 3.5)] {
+            let shimmer = 0.12 + 0.12 * abs(sin(time * 3.7 + dx))
+            c.fill(oval(152 + dx, 27 + dy, r, r * 0.7), with: .color(.white.opacity(shimmer)))
+        }
+    }
+
+    /// Zwei Kerzen im Fenster.
+    private func candles() {
+        for (x, seed) in [(91.0, 0.0), (119.0, 1.9)] {
+            fill(box(x - 2, 39, 4, 8, 1.2), 0xFFF3DF)
+            let flick = sin(time * 9 + seed) * 0.6
+            c.fill(oval(x, 35, 7, 7), with: .radialGradient(
+                Gradient(colors: [Color(rgb: 0xFFC45A).opacity(0.4), .clear]), center: CGPoint(x: x, y: 35), startRadius: 0, endRadius: 7))
+            c.fill(oval(x + flick * 0.4, 35.5, 1.6 + flick * 0.3, 2.6 + flick * 0.4), with: .color(Color(rgb: 0xFFB13A)))
+            c.fill(oval(x, 36.5, 0.7, 1.2), with: .color(.white.opacity(0.9)))
+        }
+    }
+
+    /// Lichterkette unter der Decke.
+    private func fairyLights() {
+        line(curve(8, 2, 202, 2, 105, 22), 0x9B8A92, 0.8)
+        for index in 0..<11 {
+            let t = CGFloat(index + 1) / 12
+            let x = 8 + 194 * t, y = 2 + 2 * t * (1 - t) * 20 + 2.5
+            let glow = 0.5 + 0.5 * abs(sin(time * 1.6 + Double(index) * 0.9))
+            c.fill(oval(x, y, 5, 5), with: .color(Color(rgb: 0xFFD98A).opacity(glow * 0.25)))
+            c.fill(oval(x, y, 2.2, 2.2), with: .color(Color(rgb: 0xFFD98A).opacity(glow)))
+        }
     }
 
     private func pendant() {
@@ -230,7 +313,13 @@ private struct ScenePainter {
         let glass = box(86, 12, 38, 30, 5)
         var sky = c
         sky.clip(to: glass)
-        if decor.isDaytime {
+        if mood == .sunset, lit > 0 {
+            sky.fill(glass, with: .linearGradient(
+                Gradient(colors: [Color(rgb: 0x5B3A9E), Color(rgb: 0xFF6A4D), Color(rgb: 0xFFC24A)]),
+                startPoint: CGPoint(x: 0, y: 12), endPoint: CGPoint(x: 0, y: 42)))
+            sky.fill(oval(105, 37, 6, 6), with: .color(Color(rgb: 0xFFE08A)))
+            sky.fill(oval(105, 48, 30, 9), with: .color(Color(rgb: 0x3A2A5E)))
+        } else if decor.isDaytime, mood != .night {
             sky.fill(glass, with: .linearGradient(
                 Gradient(colors: [Color(rgb: 0x6FBDF2), Color(rgb: 0xBFE5FF)]), startPoint: CGPoint(x: 0, y: 12), endPoint: CGPoint(x: 0, y: 42)))
             sky.fill(oval(114, 21, 5, 5), with: .color(Color(rgb: 0xFFD54A)))
@@ -759,8 +848,8 @@ private struct ScenePainter {
         }
     }
 
-    private func floatingHeart(_ x: CGFloat, _ y: CGFloat) {
-        let phase = (time * 0.3).truncatingRemainder(dividingBy: 1)
+    private func floatingHeart(_ x: CGFloat, _ y: CGFloat, offset: Double = 0) {
+        let phase = (time * 0.3 + offset).truncatingRemainder(dividingBy: 1)
         c.fill(heart(x + sin(phase * 6) * 4, y - phase * 24, 4 + phase * 2),
                with: .color(Color(rgb: 0xFF4D73).opacity(sin(.pi * phase) * lit)))
     }

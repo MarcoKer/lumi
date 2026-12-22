@@ -215,11 +215,13 @@ struct PlannerTests {
         #expect(commands["demo-4"] == [.power(true), .rgb(0x0000FF), .brightness(30)])
         #expect(plan.steps.count == 4)
 
-        // Andere Stimmungen und Räume bleiben, wie sie waren: nur die Lampe, die an ist.
-        let cozy = try LightPlanner.plan(.preset(.cozy), target: living, config: config, states: states)
-        #expect(cozy.steps.map(\.bulb.id) == ["demo-1", "demo-2", "demo-3"])
+        // Nach dem Filmabend ist die Deckenlampe aus. „Alltag“ macht sie wieder an, ohne eigene Einstellung.
+        let after = ["demo-4": on]
+        let daily = try LightPlanner.plan(.preset(.daily), target: living, config: config, states: after)
+        #expect(daily.steps.first?.commands == [.power(true), .kelvin(2700), .brightness(70)])
+        #expect(daily.steps.count == 4)
 
-        // Eine Lampe ohne eigene Einstellung bekommt in so einem Raum das vorgesehene Licht und geht dafür an.
+        // Eine Lampe ohne eigene Einstellung bekommt das vorgesehene Licht und geht dafür an.
         config.tune(floor.id, in: .film, to: nil)
         let mixed = try LightPlanner.plan(.preset(.film), target: living, config: config, states: states)
         #expect(mixed.steps.last?.commands == [.power(true), .rgb(0x5B2BFF), .brightness(25)])
@@ -238,7 +240,7 @@ struct PlannerTests {
         config.tune(plug.id, in: .film, to: .off)
         let plan = try LightPlanner.plan(.preset(.film), target: living, config: config, states: states)
         #expect(plan.steps.last?.bulb.id == plugID && plan.steps.last?.commands == [.power(false)])
-        #expect(plan.steps.count == 5, "Die Deckenlampe macht mit, weil im Raum etwas eingestellt ist")
+        #expect(plan.steps.count == 5)
     }
 
     @Test func customSceneIsEditedPerLamp() throws {
@@ -483,6 +485,38 @@ struct ConfigTests {
         config.delete(roomID: config.rooms[0].id)
         #expect(config.lamps.count == 5)
         #expect(config.lamps(in: nil).count == 2)
+    }
+}
+
+struct MoodTests {
+    @Test func roomsRememberTheirMood() throws {
+        let store = HomeStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+        var config = DemoBackend.config()
+        let living = config.rooms[0].id, bedroom = config.rooms[1].id
+        store.noteMood(.preset(.film), for: .room(living), bulbIDs: ["demo-1", "demo-2", "demo-3", "demo-4"], config: config)
+        store.noteMood(.preset(.night), for: .room(bedroom), bulbIDs: ["demo-5", "demo-6"], config: config)
+        #expect(store.loadMoods() == [living: .preset(.film), bedroom: .preset(.night)])
+
+        // Eine einzelne Lampe ändert das Bild nicht.
+        store.noteMood(.off, for: .lamp(config.lamps[0].id), bulbIDs: ["demo-1", "demo-2", "demo-3"], config: config)
+        #expect(store.loadMoods()[living] == .preset(.film))
+        // Ein anderer Wunsch an den Raum beendet die Stimmung dort.
+        store.noteMood(.brighter, for: .room(living), bulbIDs: ["demo-4"], config: config)
+        #expect(store.loadMoods() == [bedroom: .preset(.night)])
+        // „Alles aus“ beendet sie überall, wo Lampen betroffen sind.
+        store.noteMood(.off, for: .all, bulbIDs: ["demo-5"], config: config)
+        #expect(store.loadMoods().isEmpty)
+
+        // Eine eigene Stimmung vom Startbildschirm gilt nur für Räume, deren Lampen sie schaltet.
+        let scene = CustomScene(name: "Essenszeit", symbol: "fork.knife", bulbs: ["demo-4": BulbState(isOn: true)])
+        config.scenes = [scene]
+        store.noteMood(.custom(scene.id), for: .all, bulbIDs: ["demo-4"], config: config)
+        #expect(store.loadMoods() == [living: .custom(scene.id)])
+        #expect(SceneMood(.custom(scene.id), config: config) == .custom(symbol: "fork.knife"))
+        #expect(SceneMood(.preset(.daily), config: config) == nil && SceneMood(.preset(.film), config: config) == .film)
+        #expect(SceneMood.film.symbol == nil && SceneMood.cozy.symbol != nil)
+        store.reset()
+        #expect(store.loadMoods().isEmpty)
     }
 }
 

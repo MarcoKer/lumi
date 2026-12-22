@@ -327,15 +327,23 @@ struct RoomSceneButton: View {
 
     enum Layout { case small, wide, tall }
 
+    /// Stimmung, die in diesem Raum gerade an ist.
+    private func mood(config: HomeConfig) -> SceneMood? {
+        guard case .room(let id)? = LightTarget(id: tile.room.id), let action = HomeStore.shared.loadMoods()[id] else { return nil }
+        return SceneMood(action, config: config)
+    }
+
     var body: some View {
         if renderingMode == .fullColor {
             let isOn = tile.summary.isOn
+            let config = HomeStore.shared.loadConfig()
             RoomIntentButton(targetID: tile.room.id, turnOn: !isOn, isFading: tile.isFading) {
                 RoomScene(
                     kind: .init(symbol: tile.room.symbol), lit: isOn ? 1 : 0, rgb: tile.summary.displayRGB,
                     scale: layout == .tall ? 0.78 : layout == .wide ? 0.6 : 0.68,
                     trailing: layout == .wide ? 16 : nil, drop: layout == .tall ? 24 : 0,
-                    decor: SceneDecor.current(config: HomeStore.shared.loadConfig())
+                    decor: SceneDecor.current(config: config),
+                    mood: mood(config: config)
                 )
                 .overlay(alignment: layout == .wide ? .leading : .bottomLeading) {
                     VStack(alignment: .leading, spacing: 0) {

@@ -19,6 +19,7 @@
 		186C3FB2BA04945F8A6085CF /* Controls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D842FFA4629877076D05C47 /* Controls.swift */; };
 		1FE941F74B137CF59069C5C7 /* CommandParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC09CD96BB299054004A7291 /* CommandParser.swift */; };
 		212B8538DD9A123C32BA75E8 /* LumiWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EA8CD0E3CF1281A609EE231 /* LumiWidgets.swift */; };
+		25E44FBB7DC19BA1CB8461A7 /* SceneMood.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60E4E5CBB3EBF5E0A0BBF7BF /* SceneMood.swift */; };
 		25F04365F17BD1A730DB131D /* RoomScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5F1278A494F9D6B69C3B654 /* RoomScene.swift */; };
 		29FED6C1395FB0C679D0C9DC /* RoomScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5F1278A494F9D6B69C3B654 /* RoomScene.swift */; };
 		2BB4C2A8317CAAFFB6DB1981 /* PlugTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98654733A0C46DE4C7E01DFC /* PlugTests.swift */; };
@@ -29,6 +30,7 @@
 		38E74E10F9864223965EAB48 /* BackgroundUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58C28D7351BF8B8DA3D0AC5F /* BackgroundUpload.swift */; };
 		3AD1AD3EA9A1C290C2555EB3 /* LumiWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5A9B1B2695B70BAFD1B9208 /* LumiWatchApp.swift */; };
 		3CB97F8CA159386B5753CAF0 /* HomeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCD5DE7EC547DFA4701BEFD6 /* HomeStore.swift */; };
+		3DB04C59476A2C0BBA7BF201 /* SceneMood.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60E4E5CBB3EBF5E0A0BBF7BF /* SceneMood.swift */; };
 		42B616FA83134B22D9E5D35E /* SpeechHelp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04F661455708096AA70C32EF /* SpeechHelp.swift */; };
 		45A2DEB88BA6BEA096A78C4C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 67E052428965E0050860DA03 /* Assets.xcassets */; };
 		473BF011F0FE9D7D5E9704BB /* SetupFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75F37CD5D9EF3D072EE0E297 /* SetupFile.swift */; };
@@ -88,6 +90,7 @@
 		C83CB5C26AE59E625292E42A /* ColorMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4184D1C0118A25CDE9A1965D /* ColorMath.swift */; };
 		C9F7A12C6362404C37250187 /* BackgroundUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58C28D7351BF8B8DA3D0AC5F /* BackgroundUpload.swift */; };
 		CA4B9A9032C8F374BDACF42B /* LightAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4F137FE9B29D1F63CD91FE2 /* LightAction.swift */; };
+		CAE3A94DCCD5C4A4CFB87C66 /* SceneMood.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60E4E5CBB3EBF5E0A0BBF7BF /* SceneMood.swift */; };
 		CDF45F06C4BF980B5A5F91C3 /* SleepTimer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05874C1E1AC3445F8FFA1BD6 /* SleepTimer.swift */; };
 		CE479D845976B415BFF601C5 /* WatchDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E732574D395995B62262DE8 /* WatchDetailView.swift */; };
 		CF4148BB177025CE26CA55EB /* Scenes.swift in Sources */ = {isa = PBXBuildFile; fileRef = AED0753B4CBB21D6AB0F263D /* Scenes.swift */; };
@@ -187,6 +190,7 @@
 		52A860F568C41806AEF417B9 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		58C28D7351BF8B8DA3D0AC5F /* BackgroundUpload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundUpload.swift; sourceTree = "<group>"; };
 		5D400E56D405F1EE2DDBEAD8 /* LumiWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = LumiWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		60E4E5CBB3EBF5E0A0BBF7BF /* SceneMood.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneMood.swift; sourceTree = "<group>"; };
 		613B4CAAFE2D44B5D6A68D9C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		64D4A98D035B02686769883C /* FollowClockIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FollowClockIntent.swift; sourceTree = "<group>"; };
 		65844C59EE7E2AF929BB69E1 /* FadeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FadeTests.swift; sourceTree = "<group>"; };
@@ -297,6 +301,7 @@
 				AA96DB1934DBE0A4129FA878 /* RoomIntents.swift */,
 				E5F1278A494F9D6B69C3B654 /* RoomScene.swift */,
 				41105C272F066DDEE44CB120 /* SceneDecor.swift */,
+				60E4E5CBB3EBF5E0A0BBF7BF /* SceneMood.swift */,
 				AED0753B4CBB21D6AB0F263D /* Scenes.swift */,
 				755B1A2ABB79E10D5E046973 /* SleepActivity.swift */,
 				D3744A6171AC59EA06FA599D /* SleepScheduler.swift */,
@@ -539,6 +544,7 @@
 				03D48D95D521546D669AF445 /* RoomIntents.swift in Sources */,
 				509B6ED8F4F68236714DFFF5 /* RoomScene.swift in Sources */,
 				087F05EE4298577BF4B1A555 /* SceneDecor.swift in Sources */,
+				3DB04C59476A2C0BBA7BF201 /* SceneMood.swift in Sources */,
 				151B168BF6E43A6D36FE4FAF /* SceneRow.swift in Sources */,
 				ECF06F5E0056AC1E2F57CB5C /* SceneTuningView.swift in Sources */,
 				78EE0DC072128ADC01C96B71 /* Scenes.swift in Sources */,
@@ -580,6 +586,7 @@
 				FDA9DB8A562E4E818FBE5311 /* Models.swift in Sources */,
 				29FED6C1395FB0C679D0C9DC /* RoomScene.swift in Sources */,
 				2C381C742D91A8B1627D6F91 /* SceneDecor.swift in Sources */,
+				25E44FBB7DC19BA1CB8461A7 /* SceneMood.swift in Sources */,
 				CF4148BB177025CE26CA55EB /* Scenes.swift in Sources */,
 				82EED26E5BA954BB58EFB5D8 /* SleepTimer.swift in Sources */,
 				08463877374B771244A9506B /* WakeUp.swift in Sources */,
@@ -613,6 +620,7 @@
 				AAB059249C36A3081364F809 /* RoomIntents.swift in Sources */,
 				25F04365F17BD1A730DB131D /* RoomScene.swift in Sources */,
 				F1EA729070A49A584B560A00 /* SceneDecor.swift in Sources */,
+				CAE3A94DCCD5C4A4CFB87C66 /* SceneMood.swift in Sources */,
 				6B33B7851C3CF62637629C97 /* Scenes.swift in Sources */,
 				D2FFD31A08776BEA5454A3F6 /* SleepActivity.swift in Sources */,
 				6B2725029AAA4E07956826D2 /* SleepScheduler.swift in Sources */,
