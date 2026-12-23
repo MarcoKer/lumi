@@ -54,6 +54,10 @@
 	<string>Lumi steuert eure Govee-Lampen direkt im WLAN, das geht viel schneller als über das Internet.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

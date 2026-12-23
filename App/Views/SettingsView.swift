@@ -22,6 +22,7 @@ struct SettingsView: View {
 
                 SiriSection()
                 HomeScenesSection()
+                LiveWidgetSection()
                 HomeAutomationsSection()
                 WakeUpSection()
                 CoffeeSection()
@@ -203,6 +204,21 @@ private struct TrialRow: View {
     private static func remaining(_ seconds: TimeInterval) -> String {
         let total = max(0, Int(seconds.rounded()))
         return total >= 60 ? String(format: "%d:%02d Minuten", total / 60, total % 60) : "\(total) Sekunden"
+    }
+}
+
+/// Lumi bleibt im Hintergrund wach, damit das Widget auch nach Siri- oder Home-Befehlen stimmt.
+private struct LiveWidgetSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Section {
+            Toggle("Widget live halten (mehr Akku)", isOn: Binding(get: { model.keepsWidgetLive }, set: { model.setKeepsWidgetLive($0) }))
+        } header: {
+            Text("Widget")
+        } footer: {
+            Text("Lumi bleibt im Hintergrund wach wie eine Musik-App (stumme Tonspur) und fragt die Lampen weiter ab: im WLAN alle 10 Sekunden, über die Cloud alle 3 Minuten. Das Widget stimmt dann auch nach Siri- oder Home-Befehlen binnen Sekunden. Kostet grob 5 bis 10 Prozent Akku am Tag. Apple Home ist im Hintergrund gesperrt, gefragt werden die Lampen bei Govee; Lampen, die dort offline sind, bleiben aus. Nach einem Neustart des iPhones einmal Lumi öffnen.")
+        }
     }
 }
 

@@ -27,6 +27,8 @@ final class AppModel {
     private var plugSyncTask: Task<Void, Never>?
     /// Ob Lumis Stimmungen als Szenen in Apple Home stehen sollen. Pro iPhone, sonst legen beide dieselben Szenen an.
     private(set) var exportsHomeScenes = UserDefaults.standard.bool(forKey: "exportsHomeScenes")
+    /// „Widget live halten“: Lumi bleibt im Hintergrund wach und fragt die Lampen weiter ab. Pro iPhone.
+    private(set) var keepsWidgetLive = BackgroundWatch.isEnabled
     /// Szenen, die Lumi zuletzt in Apple Home geschrieben hat, und was dabei schiefging.
     private(set) var homeSceneNames: [String] = []
     private(set) var homeScenesProblem: String?
@@ -99,6 +101,7 @@ final class AppModel {
     private func reloadSetupFromStore() {
         exportsHomeScenes = UserDefaults.standard.bool(forKey: "exportsHomeScenes")
         homeAutomations = HomeAutomations.Settings.load()
+        keepsWidgetLive = BackgroundWatch.isEnabled
         let fresh = store.loadConfig()
         if fresh != config {
             update { $0 = fresh }
@@ -199,6 +202,13 @@ final class AppModel {
 
     /// Die Szenen, die Lumi in Apple Home anlegt, solange der Export an ist.
     var wantedHomeScenes: [HomeScenes.Scene] { exportsHomeScenes ? HomeScenes.wanted(config: config) : [] }
+
+    func setKeepsWidgetLive(_ isOn: Bool) {
+        keepsWidgetLive = isOn
+        BackgroundWatch.isEnabled = isOn
+        if !isOn { BackgroundWatch.shared.stop() }
+        GoveeLog.note("Widget live halten: \(isOn ? "an" : "aus")")
+    }
 
     func setExportsHomeScenes(_ isOn: Bool) {
         exportsHomeScenes = isOn
@@ -307,6 +317,8 @@ final class AppModel {
     // MARK: Steuern
 
     func becameActive() async {
+        // Vorne fragt die App selbst, der Wachhalter ist nur fürs Hintergrund-Liegen.
+        BackgroundWatch.shared.stop()
         GoveeLAN.shared.setForeground(true)
         Task.detached { await DebugCommands.runIfPresent() }
         config = store.loadConfig()
@@ -337,6 +349,7 @@ final class AppModel {
         sync.pause()
         liveTask?.cancel()
         liveTask = nil
+        BackgroundWatch.shared.start()
         guard let pending = wakeUpTask else { return }
         pending.cancel()
         wakeUpTask = nil

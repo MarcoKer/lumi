@@ -66,6 +66,11 @@ zeigt Lumi das binnen Sekunden, solange die App offen ist.
 - Im Widget schaltet Lumi Räume mit solchen Lampen über die App im Hintergrund, weil Apple HomeKit im Widget nicht zulässt.
   Die Taste im Kontrollzentrum schaltet dort nur die Govee-Lampen. Auf der Uhr fehlen sie.
 
+**Widget live halten:** Ein Widget erfährt von Apple nichts über Siri- oder Home-Befehle und darf sich nur etwa alle zehn
+Minuten selbst aktualisieren. Der Schalter Einstellungen > „Widget live halten (mehr Akku)“ hält Lumi im Hintergrund wach wie
+eine Musik-App (stumme Tonspur) und fragt die Lampen bei Govee weiter ab, im WLAN alle 10 Sekunden, über die Cloud alle 3
+Minuten; ändert sich etwas, wird das Widget sofort neu gezeichnet. Kostet grob 5 bis 10 Prozent Akku am Tag, pro iPhone.
+
 **Szenen in Apple Home:** Einstellungen > „Stimmungen als Szenen in Apple Home“ legt für jeden Raum mit Lampen aus Apple Home die
 Szenen „<Raum> Alltag“, „… Gemütlich“, „… Filmabend“, „… Romantisch“ und „… Nachtlicht“ sowie eure eigenen Stimmungen in der
 Home-App an, mit denselben Werten je Lampe wie in Lumi, und hält sie aktuell. Siri versteht sie dann ohne „Lumi“ im Satz

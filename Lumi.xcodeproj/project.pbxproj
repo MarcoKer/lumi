@@ -100,6 +100,7 @@
 		BCFD92536F854FB045884D85 /* LightBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83ECD9FC4149DAFF8A2BD8DD /* LightBackend.swift */; };
 		BE312915AA1420CE201A2642 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BF3C1103D577982ACA0DE28 /* AppModel.swift */; };
 		BF91CD4BEA90E218C32A45DE /* WatchPayload.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5D2BCC71A0C58359A51E911 /* WatchPayload.swift */; };
+		C25498BA879EB58031220414 /* BackgroundWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = E466A4BECE236620B28EAB15 /* BackgroundWatch.swift */; };
 		C83CB5C26AE59E625292E42A /* ColorMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4184D1C0118A25CDE9A1965D /* ColorMath.swift */; };
 		C9F7A12C6362404C37250187 /* BackgroundUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58C28D7351BF8B8DA3D0AC5F /* BackgroundUpload.swift */; };
 		CA4B9A9032C8F374BDACF42B /* LightAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4F137FE9B29D1F63CD91FE2 /* LightAction.swift */; };
@@ -252,6 +253,7 @@
 		D77DD57CE48148616D783083 /* SiriShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiriShortcuts.swift; sourceTree = "<group>"; };
 		DDAEC76C3F5B1B5E772A8106 /* WatchModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchModel.swift; sourceTree = "<group>"; };
 		DE8517BD7E5879716F02249E /* ClockLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClockLinkTests.swift; sourceTree = "<group>"; };
+		E466A4BECE236620B28EAB15 /* BackgroundWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundWatch.swift; sourceTree = "<group>"; };
 		E5F1278A494F9D6B69C3B654 /* RoomScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomScene.swift; sourceTree = "<group>"; };
 		E69E2675487B8BC0BF7FCF24 /* SceneTuningView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneTuningView.swift; sourceTree = "<group>"; };
 		E90A7484F250DFAD967370AE /* SharedFolderSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedFolderSection.swift; sourceTree = "<group>"; };
@@ -295,6 +297,7 @@
 				51697AB3E8CC046C8E7939CC /* AppleHome.swift */,
 				8BF3C1103D577982ACA0DE28 /* AppModel.swift */,
 				613B4CAAFE2D44B5D6A68D9C /* Assets.xcassets */,
+				E466A4BECE236620B28EAB15 /* BackgroundWatch.swift */,
 				23BC34C7DC6896B067450116 /* DebugCommands.swift */,
 				8964307A278E2ED2D3216817 /* Fades.swift */,
 				64D4A98D035B02686769883C /* FollowClockIntent.swift */,
@@ -557,6 +560,7 @@
 				BE312915AA1420CE201A2642 /* AppModel.swift in Sources */,
 				617066E1EEB1FFD17C4137EE /* AppleHome.swift in Sources */,
 				C9F7A12C6362404C37250187 /* BackgroundUpload.swift in Sources */,
+				C25498BA879EB58031220414 /* BackgroundWatch.swift in Sources */,
 				15C327E7DCA464D5D72719B4 /* ClockLink.swift in Sources */,
 				62D4CE133C6B7289B04BFB07 /* ClockLinkHelp.swift in Sources */,
 				EE89FD816F62A1182B167199 /* CoffeeSection.swift in Sources */,

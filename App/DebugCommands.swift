@@ -57,6 +57,13 @@ enum DebugCommands {
                 GoveeLog.note("Debug \(index + 1): Automationen Fernseher \(settings.tvFilm ? "an (\(settings.tv?.name ?? "?"))" : "aus"), Weggehen \(settings.leaveOff ? "an" : "aus"), Ankommen \(settings.arriveHall ? "an" : "aus")")
                 continue
             }
+            // „Widget live halten“ an- oder abschalten, wie der Schalter in den Einstellungen.
+            if let on = step["liveWidget"] as? Bool {
+                BackgroundWatch.isEnabled = on
+                await MainActor.run { NotificationCenter.default.post(name: .lumiSetupChanged, object: nil) }
+                GoveeLog.note("Debug \(index + 1): Widget live halten \(on ? "an" : "aus")")
+                continue
+            }
             // Szenen-Export an- oder abschalten, wie der Schalter in den Einstellungen.
             if let on = step["scenes"] as? Bool {
                 UserDefaults.standard.set(on, forKey: "exportsHomeScenes")
