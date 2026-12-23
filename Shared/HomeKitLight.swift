@@ -41,6 +41,13 @@ enum HomeKitLight {
     /// So weit reicht der Weißton einer Lampe, die keinen Bereich meldet: 2000 bis 7143 Kelvin wie bei Apple.
     static let defaultMired = 140...500
 
+    /// Der Weißton-Bereich aus den Angaben der Lampe. Govees H6076 und H60A1 melden 1 bis 65535 Mired, das ist kein
+    /// Bereich, sondern der ganze Zahlenraum; dann gilt Apples Vorgabe, sonst läge der Platzhalter 50 für „bunt“ darin.
+    static func miredRange(min: Int?, max: Int?) -> ClosedRange<Int> {
+        guard let min, let max, min < max, min >= 50, max <= 1000 else { return defaultMired }
+        return min...max
+    }
+
     /// Weniger Sättigung zählt noch als weiß, viele Lampen melden im Weißmodus keine glatte Null.
     static let whiteSaturation = 8.0
 

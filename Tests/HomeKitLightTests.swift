@@ -49,6 +49,15 @@ struct HomeKitLightTests {
         #expect(HomeKitLight.writes(for: .segments([0, 1], rgb: 0xFF0000), features: color).isEmpty)
     }
 
+    @Test func bogusMiredRangesFallBackToApplesDefault() {
+        #expect(HomeKitLight.miredRange(min: 153, max: 370) == 153...370)
+        #expect(HomeKitLight.miredRange(min: 1, max: 65535) == HomeKitLight.defaultMired, "Govees H6076 meldet den ganzen Zahlenraum")
+        #expect(HomeKitLight.miredRange(min: nil, max: nil) == HomeKitLight.defaultMired)
+        #expect(HomeKitLight.miredRange(min: 400, max: 200) == HomeKitLight.defaultMired)
+        let features = HomeKitLight.Features(hasBrightness: true, hasColor: true, mired: HomeKitLight.miredRange(min: 1, max: 65535))
+        #expect(HomeKitLight.validMired(50, features: features) == nil, "50 Mired bleibt der Platzhalter für bunt")
+    }
+
     @Test func miredAndKelvinRoundTrip() {
         #expect(HomeKitLight.kelvin(mired: 370) == 2703 && HomeKitLight.mired(kelvin: 2703) == 370)
         #expect(HomeKitLight.kelvin(mired: 0) == 1_000_000, "Keine Division durch null")

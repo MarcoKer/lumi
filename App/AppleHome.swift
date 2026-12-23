@@ -367,9 +367,9 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
             case HMCharacteristicTypeHue: hasHue = true
             case HMCharacteristicTypeSaturation: hasSaturation = true
             case HMCharacteristicTypeColorTemperature:
-                let low = characteristic.metadata?.minimumValue?.intValue ?? HomeKitLight.defaultMired.lowerBound
-                let high = characteristic.metadata?.maximumValue?.intValue ?? HomeKitLight.defaultMired.upperBound
-                features.mired = low < high ? low...high : HomeKitLight.defaultMired
+                features.mired = HomeKitLight.miredRange(
+                    min: characteristic.metadata?.minimumValue?.intValue, max: characteristic.metadata?.maximumValue?.intValue
+                )
             default: break
             }
         }
