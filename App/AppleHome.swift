@@ -564,14 +564,21 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
             switch name {
             case HomeAutomations.tvName:
                 guard let tv = settings.tv, let tvSteps = HomeAutomations.tvSteps(config: config) else { continue }
-                let television = manager.homes.flatMap(\.accessories).flatMap(\.services).first { $0.uniqueIdentifier.uuidString == tv.service }
-                    ?? manager.homes.flatMap(\.accessories).first { $0.name == tv.name }?.services.first(where: \.isTelevision)
-                guard let active = television?.characteristics.first(where: { $0.characteristicType == HMCharacteristicTypeActive || $0.characteristicType == HMCharacteristicTypePowerState }) else {
-                    throw LightError.homeKit("„\(tv.name)“ gibt es in Apple Home auf diesem iPhone nicht oder er lässt sich dort nicht schalten.")
-                }
                 steps = tvSteps
-                events = [HMCharacteristicEvent(characteristic: active, triggerValue: NSNumber(value: 1))]
+                events = [HMCharacteristicEvent(characteristic: try power(of: tv, in: manager), triggerValue: NSNumber(value: 1))]
                 predicate = between
+            case HomeAutomations.tvOffEveningName, HomeAutomations.tvOffNightName, HomeAutomations.tvOffDayName:
+                // Abends Deckenlicht, nachts Nachtlicht, sonst alles aus.
+                let (off, from, to) = switch name {
+                case HomeAutomations.tvOffEveningName: (HomeAutomations.tvOffEveningSteps(config: config), HomeAutomations.eveningStart, HomeAutomations.nightStart)
+                case HomeAutomations.tvOffNightName: (HomeAutomations.tvOffNightSteps(config: config), HomeAutomations.nightStart, HomeAutomations.nightEnd)
+                default: (HomeAutomations.tvOffDaySteps(config: config), HomeAutomations.nightEnd, HomeAutomations.eveningStart)
+                }
+                guard let tv = settings.tv, let off else { continue }
+                steps = off
+                events = [HMCharacteristicEvent(characteristic: try power(of: tv, in: manager), triggerValue: NSNumber(value: 0))]
+                predicate = Self.window(from: from, to: to)
+                GoveeLog.note("Apple Home: „\(name)“ gilt \(from.hour ?? 0):00 bis \(to.hour ?? 0):00 → \(predicate?.predicateFormat ?? "-")")
             case HomeAutomations.leaveName:
                 steps = HomeAutomations.leaveSteps(config: config)
                 events = [HMPresenceEvent(presenceEventType: .lastExit, presenceUserType: .homeUsers)]
@@ -614,6 +621,32 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
             }
         }
         return set
+    }
+
+    /// Zeitfenster für einen Auslöser, auch über Mitternacht hinweg, wie es die Home-App selbst anlegt. Die HomeKit-Methode
+    /// dafür hat keinen verlässlichen Swift-Namen, deshalb über die Objective-C-Laufzeit; zur Not bleibt ein Fenster
+    /// innerhalb eines Tages aus „nach“ und „vor“.
+    private static func window(from start: DateComponents, to end: DateComponents) -> NSPredicate {
+        let selector = NSSelectorFromString("predicateForEvaluatingTriggerOccurringBetweenDateWithComponents:secondDateWithComponents:")
+        if HMEventTrigger.responds(to: selector),
+           let predicate = (HMEventTrigger.self as AnyObject).perform(selector, with: start as NSDateComponents, with: end as NSDateComponents)?
+               .takeUnretainedValue() as? NSPredicate {
+            return predicate
+        }
+        return NSCompoundPredicate(andPredicateWithSubpredicates: [
+            HMEventTrigger.predicateForEvaluatingTrigger(occurringAfter: start),
+            HMEventTrigger.predicateForEvaluatingTrigger(occurringBefore: end),
+        ])
+    }
+
+    /// Der Schalter des Fernsehers in Apple Home: „Aktiv“, bei älteren Geräten der Strom.
+    private func power(of tv: HomeKitLink, in manager: HMHomeManager) throws -> HMCharacteristic {
+        let television = manager.homes.flatMap(\.accessories).flatMap(\.services).first { $0.uniqueIdentifier.uuidString == tv.service }
+            ?? manager.homes.flatMap(\.accessories).first { $0.name == tv.name }?.services.first(where: \.isTelevision)
+        guard let active = television?.characteristics.first(where: { $0.characteristicType == HMCharacteristicTypeActive || $0.characteristicType == HMCharacteristicTypePowerState }) else {
+            throw LightError.homeKit("„\(tv.name)“ gibt es in Apple Home auf diesem iPhone nicht oder er lässt sich dort nicht schalten.")
+        }
+        return active
     }
 
     private func add(trigger: HMEventTrigger, set: HMActionSet, to home: HMHome) async throws {

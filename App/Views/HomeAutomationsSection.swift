@@ -12,7 +12,8 @@ struct HomeAutomationsSection: View {
         if config.lights.contains(where: \.usesHomeKit) || settings.isAnyOn {
             Section {
                 Toggle("Filmabend, wenn der Fernseher angeht", isOn: binding(\.tvFilm))
-                if settings.tvFilm {
+                Toggle("Nachtlicht, wenn der Fernseher ausgeht", isOn: binding(\.tvOff))
+                if settings.needsTV {
                     Picker("Fernseher", selection: Binding(
                         get: { settings.tv?.service ?? "" },
                         set: { id in
@@ -35,7 +36,8 @@ struct HomeAutomationsSection: View {
                     if HomeAutomations.tvSteps(config: config) == nil {
                         Text("Dafür braucht es einen Wohnbereich mit Lampen aus Apple Home.").font(.footnote).foregroundStyle(.orange)
                     } else {
-                        Text("Filmabend im Wohnbereich, Essbereich und Flur gehen aus.").font(.footnote).foregroundStyle(.secondary)
+                        Text("Angehen: Filmabend im Wohnbereich, Essbereich und Flur gehen aus. Ausgehen: 18 bis 22 Uhr nur die Deckenlampe normal an, ab 22 Uhr Deckenlampe und Flur gedimmt, sonst alles aus.")
+                            .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
                 Toggle("Alles aus, wenn alle gehen", isOn: binding(\.leaveOff))

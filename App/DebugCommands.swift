@@ -8,7 +8,7 @@ import Foundation
 /// "rgb": 16711680, "segments": [0, 1], "segmentBrightness": 0, "capability": {…roh wie bei Govee…}}`.
 /// Mit `segments` gilt `rgb` je Abschnitt, ohne `segments` für die ganze Lampe.
 /// Apple Home: `{"home": "list"}` zählt auf, was dort hängt, `{"home": "links"}` Lumis Verknüpfungen dazu, `{"home": "add", "bulb": "<Name>"}` nimmt eine Lampe
-/// in Lumi auf, `{"automations": {"leaveOff": true, "arriveHall": true, "tvFilm": true, "tv": "<Name>"}}` schaltet
+/// in Lumi auf, `{"automations": {"leaveOff": true, "arriveHall": true, "tvFilm": true, "tvOff": true, "tv": "<Name>"}}` schaltet
 /// die Automationen wie in den Einstellungen. Eine Birne aus Apple Home bekommt `power`, `brightness`, `kelvin` und `rgb` über HomeKit.
 extension Notification.Name {
     /// Der Testkanal hat die Einrichtung direkt im Speicher geändert, die App soll sie neu lesen.
@@ -39,22 +39,22 @@ enum DebugCommands {
                 var settings = HomeAutomations.Settings.load()
                 if let on = wanted["leaveOff"] as? Bool { settings.leaveOff = on }
                 if let on = wanted["arriveHall"] as? Bool { settings.arriveHall = on }
-                if let on = wanted["tvFilm"] as? Bool {
-                    settings.tvFilm = on
-                    if on {
-                        let televisions = (try? await AppleHome.shared.televisions()) ?? []
-                        let name = wanted["tv"] as? String
-                        if let tv = televisions.first(where: { name == nil || $0.bulb.name == name || $0.bulb.homeKitID == name }) {
-                            settings.tv = HomeKitLink(service: tv.bulb.homeKitID, name: tv.bulb.name)
-                        } else {
-                            settings.tvFilm = false
-                            GoveeLog.note("Debug \(index + 1): kein Fernseher in Apple Home\(name.map { " namens „\($0)“" } ?? ""), gefunden: \(televisions.map(\.bulb.name).joined(separator: ", "))")
-                        }
+                if let on = wanted["tvFilm"] as? Bool { settings.tvFilm = on }
+                if let on = wanted["tvOff"] as? Bool { settings.tvOff = on }
+                if settings.needsTV, wanted["tvFilm"] != nil || wanted["tvOff"] != nil || wanted["tv"] != nil {
+                    let televisions = (try? await AppleHome.shared.televisions()) ?? []
+                    let name = wanted["tv"] as? String
+                    if let tv = televisions.first(where: { name == nil || $0.bulb.name == name || $0.bulb.homeKitID == name }) {
+                        settings.tv = HomeKitLink(service: tv.bulb.homeKitID, name: tv.bulb.name)
+                    } else {
+                        settings.tvFilm = false
+                        settings.tvOff = false
+                        GoveeLog.note("Debug \(index + 1): kein Fernseher in Apple Home\(name.map { " namens „\($0)“" } ?? ""), gefunden: \(televisions.map(\.bulb.name).joined(separator: ", "))")
                     }
                 }
                 settings.save()
                 await MainActor.run { NotificationCenter.default.post(name: .lumiSetupChanged, object: nil) }
-                GoveeLog.note("Debug \(index + 1): Automationen Fernseher \(settings.tvFilm ? "an (\(settings.tv?.name ?? "?"))" : "aus"), Weggehen \(settings.leaveOff ? "an" : "aus"), Ankommen \(settings.arriveHall ? "an" : "aus")")
+                GoveeLog.note("Debug \(index + 1): Automationen Fernseher an \(settings.tvFilm ? "an (\(settings.tv?.name ?? "?"))" : "aus"), Fernseher aus \(settings.tvOff ? "an" : "aus"), Weggehen \(settings.leaveOff ? "an" : "aus"), Ankommen \(settings.arriveHall ? "an" : "aus")")
                 continue
             }
             // „Widget live halten“ an- oder abschalten, wie der Schalter in den Einstellungen.

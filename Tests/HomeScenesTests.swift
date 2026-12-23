@@ -249,6 +249,48 @@ struct HomeAutomationsTests {
         #expect(HomeAutomations.signature(of: HomeAutomations.tvName, settings: settings, config: config) != before, "Ein neuer Essbereich schreibt die Automation neu")
     }
 
+    /// Fernseher aus: Nachts glimmen nur Deckenlampe und Flur, tagsüber geht alles im Wohn- und Essbereich und im Flur aus.
+    @Test func tvOffGlowsCeilingAndHallAtNightAndDarkensByDay() throws {
+        var config = home()
+        let dining = Room(name: "Esszimmer", symbol: "fork.knife")
+        config.rooms.append(dining)
+        config.add(light: HomeKitLight.bulb(id: "hk-table", name: "Esstisch", features: color), to: dining.id)
+        let living = try #require(HomeAutomations.livingRoom(config: config))
+        config.add(light: HomeKitLight.bulb(id: "hk-ceiling", name: "Deckenlampe", features: .init(hasBrightness: true, mired: 153...370)), to: living.id)
+
+        let night = try #require(HomeAutomations.tvOffNightSteps(config: config))
+        let byBulb = Dictionary(uniqueKeysWithValues: night.map { ($0.bulb.id, $0.commands) })
+        #expect(Set(byBulb.keys) == ["demo-4", "homekit:hk-ceiling", "homekit:hk-hall", "homekit:hk-table"])
+        #expect(byBulb["homekit:hk-ceiling"] == [.power(true), .kelvin(2703), .brightness(15)], "Decke glimmt warm")
+        #expect(byBulb["homekit:hk-hall"] == [.power(true), .kelvin(2703), .brightness(15)], "Flur glimmt warm")
+        #expect(byBulb["demo-4"] == [.power(false)] && byBulb["homekit:hk-table"] == [.power(false)], "Stehlampe und Tisch aus")
+
+        let evening = try #require(HomeAutomations.tvOffEveningSteps(config: config))
+        let eveningByBulb = Dictionary(uniqueKeysWithValues: evening.map { ($0.bulb.id, $0.commands) })
+        #expect(Set(eveningByBulb.keys) == Set(byBulb.keys))
+        let ceiling = try #require(eveningByBulb["homekit:hk-ceiling"])
+        #expect(ceiling.contains(.power(true)) && ceiling.contains { if case .brightness(let value) = $0 { value > 15 } else { false } }, "Decke normal hell, wie im Alltag")
+        #expect(eveningByBulb.filter { $0.key != "homekit:hk-ceiling" }.values.allSatisfy { $0 == [.power(false)] }, "Abends nur die Decke, Flur und Tisch aus")
+
+        let day = try #require(HomeAutomations.tvOffDaySteps(config: config))
+        #expect(Set(day.map(\.bulb.id)) == Set(byBulb.keys) && day.allSatisfy { $0.commands == [.power(false)] }, "Am Tag alles aus")
+
+        var settings = HomeAutomations.Settings(tv: HomeKitLink(service: "tv", name: "Fernseher"), tvOff: true)
+        #expect(HomeAutomations.signature(of: HomeAutomations.tvOffNightName, settings: settings, config: config)?.hasPrefix("tv|Fernseher|") == true)
+        #expect(HomeAutomations.signature(of: HomeAutomations.tvName, settings: settings, config: config) == nil, "Filmabend bleibt aus")
+        settings.tvOff = false
+        #expect(HomeAutomations.signature(of: HomeAutomations.tvOffDayName, settings: settings, config: config) == nil)
+        #expect(HomeAutomations.eveningStart.hour == 18 && HomeAutomations.nightStart.hour == 22 && HomeAutomations.nightEnd.hour == 6)
+        #expect(HomeAutomations.signature(of: HomeAutomations.tvOffEveningName, settings: settings, config: config) == nil, "Aus heißt aus")
+    }
+
+    /// Einstellungen von gestern kennen neue Schalter nicht; die alten Werte bleiben trotzdem erhalten.
+    @Test func olderSettingsKeepTheirValues() throws {
+        let old = Data(#"{"tvFilm":true,"tv":{"service":"tv","name":"LG"},"leaveOff":true,"arriveHall":false}"#.utf8)
+        let settings = try JSONDecoder().decode(HomeAutomations.Settings.self, from: old)
+        #expect(settings.tvFilm && settings.leaveOff && !settings.arriveHall && !settings.tvOff && settings.tv?.name == "LG")
+    }
+
     @Test func settingsSurviveARestart() throws {
         let defaults = try #require(UserDefaults(suiteName: "lumi-tests-\(UUID().uuidString)"))
         var settings = HomeAutomations.Settings(tvFilm: true, tv: HomeKitLink(service: "tv", name: "LG"), leaveOff: true)
