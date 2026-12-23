@@ -317,6 +317,25 @@ struct HomeConfig: Codable, Hashable, Sendable {
         lamps.append(Lamp(name: name, bulbIDs: [light.id], roomID: roomID))
     }
 
+    /// Apple Home hat ein Gerät umbenannt. Die Birne heißt dann auch hier so, denn am Namen findet das zweite iPhone sie.
+    /// Eine Leuchte, die noch so hieß wie die Birne, zieht mit; eine selbst benannte bleibt.
+    mutating func renameHomeKit(bulbID: String, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty, let index = bulbs.firstIndex(where: { $0.id == bulbID && $0.isHomeKit }), bulbs[index].name != name else { return }
+        let old = bulbs[index].name
+        bulbs[index].name = name
+        for lampIndex in lamps.indices where lamps[lampIndex].bulbIDs == [bulbID] {
+            let lampName = lamps[lampIndex].name
+            guard lampName == old || (lampName.hasPrefix(old + " ") && Int(lampName.dropFirst(old.count + 1)) != nil) else { continue }
+            var fresh = name, count = 2
+            while lamps.contains(where: { $0.name == fresh && $0.id != lamps[lampIndex].id }) {
+                fresh = "\(name) \(count)"
+                count += 1
+            }
+            lamps[lampIndex].name = fresh
+        }
+    }
+
     /// Nimmt eine Steckdose oder Lampe aus Apple Home wieder aus Lumi heraus. In Apple Home bleibt sie.
     mutating func removeHomeKit(_ lamp: Lamp) {
         bulbs.removeAll { $0.isHomeKit && lamp.bulbIDs.contains($0.id) }

@@ -25,6 +25,8 @@ struct HomeBackend: LightBackend {
 extension Notification.Name {
     /// Apple Home hat eine Änderung gemeldet, der Speicher ist schon auf dem neuen Stand. `userInfo["bulbID"]` sagt, welche Birne.
     static let lumiHomeKitChanged = Notification.Name("lumiHomeKitChanged")
+    /// Ein Gerät heißt in Apple Home jetzt anders: `userInfo["bulbID"]` und `userInfo["name"]`.
+    static let lumiHomeKitRenamed = Notification.Name("lumiHomeKitRenamed")
 }
 
 /// Steckdosen und Lampen aus Apple Home: Lesen, Schalten und Mithören, wenn jemand anderes schaltet.
@@ -131,6 +133,9 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
     func state(of bulb: Bulb) async throws -> BulbState {
         let found = try await find(bulb, wait: 4)
         watch(found, as: bulb)
+        if found.name != bulb.name, found.service.uniqueIdentifier.uuidString == bulb.homeKitID {
+            NotificationCenter.default.post(name: .lumiHomeKitRenamed, object: nil, userInfo: ["bulbID": bulb.id, "name": found.name])
+        }
         guard found.accessory.isReachable else { return BulbState(isOnline: false, updatedAt: .now) }
         do {
             for characteristic in found.relevant { try await characteristic.readValue() }

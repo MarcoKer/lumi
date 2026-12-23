@@ -209,6 +209,23 @@ struct HomeKitLightTests {
         #expect(config.twins(of: lights[3]).isEmpty, "Ausgeblendete zählen nicht mehr als Zwillinge")
     }
 
+    /// Marco hat die Birnen in der Home-App von „Govee Smart Bulb“ in „Esszimmerlampe 2“ umbenannt.
+    @Test func renamingInAppleHomeFollowsIntoLumi() {
+        var config = HomeConfig()
+        let first = HomeKitLight.bulb(id: "a", name: "Govee Smart Bulb", features: color)
+        let second = HomeKitLight.bulb(id: "b", name: "Govee Smart Bulb", features: color)
+        config.add(light: first, to: nil)
+        config.add(light: second, to: nil)
+        config.rename(lampID: config.lamps[0].id, to: "Über dem Tisch")
+        config.renameHomeKit(bulbID: first.id, to: "Esszimmerlampe")
+        config.renameHomeKit(bulbID: second.id, to: " Esszimmerlampe 2 ")
+        #expect(config.bulbs.map(\.name) == ["Esszimmerlampe", "Esszimmerlampe 2"])
+        #expect(config.lamps.map(\.name) == ["Über dem Tisch", "Esszimmerlampe 2"], "Selbst benannt bleibt, durchgezählt zieht mit")
+        config.renameHomeKit(bulbID: "demo-1", to: "Egal")
+        config.renameHomeKit(bulbID: second.id, to: "   ")
+        #expect(config.bulbs.map(\.name) == ["Esszimmerlampe", "Esszimmerlampe 2"], "Nur Apple Home, keine leeren Namen")
+    }
+
     @Test func widgetBackendLeavesAppleHomeToTheApp() async throws {
         let store = HomeStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
         let (start, bulb) = home()

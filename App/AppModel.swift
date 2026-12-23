@@ -78,6 +78,11 @@ final class AppModel {
         NotificationCenter.default.addObserver(forName: .lumiSetupChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.reloadSetupFromStore() }
         }
+        // In der Home-App umbenannt: Die Birne heißt hier mit, damit das zweite iPhone sie am Namen findet.
+        NotificationCenter.default.addObserver(forName: .lumiHomeKitRenamed, object: nil, queue: .main) { [weak self] message in
+            guard let id = message.userInfo?["bulbID"] as? String, let name = message.userInfo?["name"] as? String else { return }
+            MainActor.assumeIsolated { self?.update { $0.renameHomeKit(bulbID: id, to: name) } }
+        }
     }
 
     /// Übernimmt eine Einrichtung, die am Modell vorbei in den Speicher geschrieben wurde, und schreibt sie weiter.
