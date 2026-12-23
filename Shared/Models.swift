@@ -11,6 +11,8 @@ struct Bulb: Codable, Hashable, Identifiable, Sendable {
     var kelvinMax: Int? = 6500
     /// Zahl der einzeln schaltbaren Abschnitte, etwa bei Stehlampen von unten nach oben. Fehlt bei einfachen Birnen.
     var segments: Int?
+    /// Modell laut Apple Home, etwa „H14C1“. Bei Govee-Birnen steht das in `sku`.
+    var model: String?
 
     var supportsKelvin: Bool { kelvinMin != nil && kelvinMax != nil }
     /// Abschnitte, die sich nacheinander einschalten lassen.
@@ -34,10 +36,10 @@ struct Bulb: Codable, Hashable, Identifiable, Sendable {
     }
 
     static func homeKitLight(
-        id: String, name: String, supportsBrightness: Bool, supportsColor: Bool, kelvinMin: Int?, kelvinMax: Int?
+        id: String, name: String, supportsBrightness: Bool, supportsColor: Bool, kelvinMin: Int?, kelvinMax: Int?, model: String? = nil
     ) -> Bulb {
         Bulb(id: homeKitPrefix + id, sku: homeKitLightSKU, name: name, supportsBrightness: supportsBrightness,
-             supportsColor: supportsColor, kelvinMin: kelvinMin, kelvinMax: kelvinMax)
+             supportsColor: supportsColor, kelvinMin: kelvinMin, kelvinMax: kelvinMax, model: model)
     }
 
     /// Kennung in Apple Home.
@@ -303,10 +305,16 @@ struct HomeConfig: Codable, Hashable, Sendable {
     }
 
     /// Eine Lampe aus Apple Home wird eine eigene Leuchte und schaltet wie jede Lampe mit dem Raum.
+    /// Heißen mehrere gleich („Govee Smart Bulb“), zählt Lumi die Leuchten durch, damit man sie auseinanderhält.
     mutating func add(light: Bulb, to roomID: UUID?) {
         guard !bulbs.contains(where: { $0.id == light.id }) else { return }
         bulbs.append(light)
-        lamps.append(Lamp(name: light.name, bulbIDs: [light.id], roomID: roomID))
+        var name = light.name, count = 2
+        while lamps.contains(where: { $0.name == name }) {
+            name = "\(light.name) \(count)"
+            count += 1
+        }
+        lamps.append(Lamp(name: name, bulbIDs: [light.id], roomID: roomID))
     }
 
     /// Nimmt eine Steckdose oder Lampe aus Apple Home wieder aus Lumi heraus. In Apple Home bleibt sie.
@@ -315,14 +323,16 @@ struct HomeConfig: Codable, Hashable, Sendable {
         merge(bulbs: bulbs)
     }
 
-    /// Dieselbe Birne, einmal bei Govee und einmal in Apple Home: erkannt am gleichen Namen, sonst am Modell,
-    /// wenn es bei Govee nur eine Birne dieses Modells gibt.
-    func twin(named name: String, model: String? = nil) -> Bulb? {
-        let name = name.trimmingCharacters(in: .whitespaces)
-        if let match = goveeBulbs.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) { return match }
-        guard let model = model?.trimmingCharacters(in: .whitespaces), !model.isEmpty else { return nil }
+    /// Govee-Birnen, die dieselbe Lampe sind wie diese aus Apple Home: erkannt am gleichen Namen, sonst am Modell,
+    /// sobald Lumi so viele Lampen dieses Modells aus Apple Home kennt, wie Govee Birnen davon hat (die vier
+    /// Esszimmer-Birnen heißen in Apple Home alle „Govee Smart Bulb“, bei Govee „Esslampe“ und so weiter).
+    func twins(of light: Bulb) -> [Bulb] {
+        let name = light.name.trimmingCharacters(in: .whitespaces)
+        if let match = goveeBulbs.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) { return [match] }
+        guard let model = light.model?.trimmingCharacters(in: .whitespaces), !model.isEmpty else { return [] }
         let sameModel = goveeBulbs.filter { $0.sku.caseInsensitiveCompare(model) == .orderedSame }
-        return sameModel.count == 1 ? sameModel[0] : nil
+        let known = homeKitLights.filter { $0.model?.caseInsensitiveCompare(model) == .orderedSame && $0.id != light.id }.count + 1
+        return sameModel.count == 1 || known >= sameModel.count ? sameModel : []
     }
 
     /// Blendet Govee-Birnen aus, etwa den Zwilling einer Lampe aus Apple Home. Ihre Leuchte verschwindet mit.

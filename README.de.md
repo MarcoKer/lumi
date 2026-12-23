@@ -50,9 +50,12 @@ Helligkeit, Farbe, Weißton, in Räumen, Stimmungen, Widget und Siri. Die Befehl
 HomePod), die Lampe reagiert sofort und folgt auch dem Regler. Schaltet jemand sie in der Home-App, per Siri oder am Schalter,
 zeigt Lumi das binnen Sekunden, solange die App offen ist.
 
-- Ist dieselbe Birne auch im Govee-Konto, erkennt Lumi den Zwilling am Namen (oder am Modell, wenn es nur eine Birne dieses
-  Modells gibt) und blendet die Govee-Fassung aus, damit nichts doppelt auftaucht. Unter Lampen > „Ausgeblendete Govee-Birnen“
-  holst du sie zurück; in einer Govee-Lampe gibt es dafür „Bei Govee ausblenden“.
+- Ist dieselbe Birne auch im Govee-Konto, erkennt Lumi den Zwilling am Namen oder am Modell (sobald so viele Lampen dieses
+  Modells aus Apple Home da sind, wie Govee Birnen davon hat) und blendet die Govee-Fassung aus, damit nichts doppelt
+  auftaucht. Unter Lampen > „Ausgeblendete Govee-Birnen“ holst du sie zurück; in einer Govee-Lampe gibt es dafür „Bei Govee
+  ausblenden“.
+- Heißen mehrere Lampen in Apple Home gleich („Govee Smart Bulb“), zählt Lumi die Leuchten durch, und „Blinken“ in der Liste
+  zeigt, welche gemeint ist. Eigene Namen in der Home-App helfen Siri und dem zweiten iPhone, das Lampen am Namen wiederfindet.
 - Einschlaf-Timer und Aufwachlicht lassen Lampen aus Apple Home aus: iOS schickt deren Befehle über die Govee-Cloud, wenn Lumi
   nicht läuft, und Apple Home erreicht nur die laufende App. Ist Lumi offen, gehen sie am Ende eines Timers trotzdem mit aus.
   Für Zeitpläne nimm die Automationen der Home-App.

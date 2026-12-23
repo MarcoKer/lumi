@@ -22,6 +22,7 @@ struct HomeKitLightTests {
         let dimmer = light(plain)
         #expect(dimmer.supportsBrightness && !dimmer.supportsColor && !dimmer.supportsKelvin)
         #expect(HomeKitLight.bulb(id: "X", name: "Schalter", features: .init()).supportsBrightness == false)
+        #expect(HomeKitLight.bulb(id: "X", name: "Esszimmer", features: color, model: "H14C1").model == "H14C1" && bulb.model == nil)
 
         let plug = Bulb.plug(id: "P", name: "Kaffee")
         #expect(plug.isHomeKit && plug.isPlug && !plug.isHomeKitLight, "Steckdosen bleiben Steckdosen")
@@ -58,26 +59,27 @@ struct HomeKitLightTests {
         var state = HomeKitLight.state(from: values, features: color)
         #expect(state.isOn == true && state.brightness == 60 && state.kelvin == 2703 && state.rgb == nil && state.isOnline == true)
 
+        // Die H14C1 lässt Farbton und Sättigung stehen, wenn sie weiß leuchtet: Der gültige Weißton zählt.
         values.hue = 240
         values.saturation = 100
+        #expect(HomeKitLight.state(from: values, features: color).kelvin == 2703)
+        #expect(HomeKitLight.state(from: values, features: color, changed: .brightness(60)).kelvin == 2703)
+        #expect(HomeKitLight.state(from: values, features: color, changed: .mired(370)).kelvin == 2703)
+
+        // Im Farbmodus meldet sie einen Weißton außerhalb ihres Bereichs, dann gilt die Farbe.
+        values.mired = 50
         state = HomeKitLight.state(from: values, features: color)
-        #expect(state.rgb == 0x0000FF && state.kelvin == nil, "Volle Sättigung heißt bunt")
+        #expect(state.rgb == 0x0000FF && state.kelvin == nil)
+        #expect(HomeKitLight.state(from: values, features: color, changed: .mired(50)).rgb == 0x0000FF)
+        #expect(HomeKitLight.validMired(50, features: color) == nil && HomeKitLight.validMired(370, features: color) == 370)
+        #expect(HomeKitLight.validMired(450, features: .init(hasColor: true)) == 450, "Ohne Bereich gilt Apples Vorgabe")
 
+        // Ein frisch geänderter Farbton heißt bunt, auch wenn der alte Weißton noch dasteht.
+        values.mired = 370
+        #expect(HomeKitLight.state(from: values, features: color, changed: .hue(240)).rgb == 0x0000FF)
+        #expect(HomeKitLight.state(from: values, features: color, changed: .saturation(100)).rgb == 0x0000FF)
         values.saturation = 5
-        #expect(HomeKitLight.state(from: values, features: color).kelvin == 2703, "Fast keine Sättigung heißt weiß")
-
-        // Zuletzt weiß mit demselben Weißton: Die Farbe im Speicher ist nur ein alter Rest.
-        values.saturation = 100
-        let wasWhite = BulbState(isOn: true, kelvin: 2700)
-        #expect(HomeKitLight.state(from: values, features: color, previous: wasWhite).kelvin == 2703)
-        let wasOtherWhite = BulbState(isOn: true, kelvin: 4000)
-        #expect(HomeKitLight.state(from: values, features: color, previous: wasOtherWhite).rgb == 0x0000FF)
-
-        // Was sich gerade geändert hat, entscheidet.
-        #expect(HomeKitLight.state(from: values, features: color, changed: .mired(300)).kelvin == 2703)
-        #expect(HomeKitLight.state(from: values, features: color, previous: wasWhite, changed: .hue(240)).rgb == 0x0000FF)
-        values.saturation = 0
-        #expect(HomeKitLight.state(from: values, features: color, changed: .saturation(0)).kelvin == 2703)
+        #expect(HomeKitLight.state(from: values, features: color, changed: .saturation(5)).kelvin == 2703, "Fast keine Sättigung heißt weiß")
     }
 
     @Test func stateRespectsWhatTheLampCanDo() {
@@ -161,13 +163,14 @@ struct HomeKitLightTests {
         config.bulbs.append(Bulb(id: "govee-1", sku: "H14C1", name: "Esszimmer 1"))
         config.bulbs.append(Bulb(id: "govee-2", sku: "H14C0", name: "Flur"))
         config.merge(bulbs: config.bulbs)
-        #expect(config.twin(named: "esszimmer 1 ")?.id == "govee-1", "Gleicher Name, Groß- und Kleinschreibung egal")
-        #expect(config.twin(named: "Flurlicht", model: "H14C0")?.id == "govee-2", "Einziges Gerät dieses Modells")
-        #expect(config.twin(named: "Stehlampe", model: "H14C1")?.id == "demo-4", "Der Name zählt mehr als das Modell")
-        #expect(config.twin(named: "Nirgends", model: "DEMO") == nil, "Mehrere Birnen desselben Modells: nicht eindeutig")
-        #expect(config.twin(named: "Nirgends") == nil)
+        func home(_ name: String, model: String? = nil, id: String = "a") -> Bulb { HomeKitLight.bulb(id: id, name: name, features: color, model: model) }
+        #expect(config.twins(of: home("esszimmer 1 ")).map(\.id) == ["govee-1"], "Gleicher Name, Groß- und Kleinschreibung egal")
+        #expect(config.twins(of: home("Flurlicht", model: "H14C0")).map(\.id) == ["govee-2"], "Einziges Gerät dieses Modells")
+        #expect(config.twins(of: home("Stehlampe", model: "H14C1")).map(\.id) == ["demo-4"], "Der Name zählt mehr als das Modell")
+        #expect(config.twins(of: home("Nirgends", model: "DEMO")).isEmpty, "Mehrere Birnen desselben Modells: noch nicht eindeutig")
+        #expect(config.twins(of: home("Nirgends")).isEmpty)
 
-        let twin = try #require(config.twin(named: "Esszimmer 1"))
+        let twin = try #require(config.twins(of: home("Esszimmer 1")).first)
         let before = config.lamps.count
         config.hide(bulbIDs: [twin.id])
         #expect(config.hiddenBulbs == [twin] && !config.bulbs.contains(twin) && config.lamps.count == before - 1)
@@ -183,6 +186,27 @@ struct HomeKitLightTests {
         #expect(try JSONDecoder().decode(HomeConfig.self, from: data) == config)
         let old = try JSONDecoder().decode(HomeConfig.self, from: Data(#"{"bulbs":[],"lamps":[],"rooms":[]}"#.utf8))
         #expect(old.hiddenBulbs.isEmpty)
+    }
+
+    /// Vier Esszimmer-Birnen heißen in Apple Home alle „Govee Smart Bulb“ und bei Govee anders.
+    @Test func sameModelTwinsAreHiddenOnceAllAreKnown() {
+        var config = HomeConfig()
+        config.bulbs = ["Esslampe", "Esszimmerlampe 2", "Esszimmer Lampe 3 wirk", "Esszimmerlampe 4"].enumerated().map {
+            Bulb(id: "govee-\($0)", sku: "H14C1", name: $1)
+        }
+        config.merge(bulbs: config.bulbs)
+        let lights = (1...4).map { HomeKitLight.bulb(id: "hk-\($0)", name: "Govee Smart Bulb", features: color, model: "H14C1") }
+        for light in lights.dropLast() {
+            #expect(config.twins(of: light).isEmpty, "Solange Birnen fehlen, bleibt die Govee-Liste stehen")
+            config.add(light: light, to: nil)
+        }
+        #expect(config.lamps.map(\.name).suffix(3) == ["Govee Smart Bulb", "Govee Smart Bulb 2", "Govee Smart Bulb 3"], "Gleiche Namen werden durchgezählt")
+        let twins = config.twins(of: lights[3])
+        #expect(twins.count == 4 && twins.allSatisfy { $0.sku == "H14C1" })
+        config.add(light: lights[3], to: nil)
+        config.hide(bulbIDs: twins.map(\.id))
+        #expect(config.goveeBulbs.isEmpty && config.hiddenBulbs.count == 4 && config.lamps.count == 4)
+        #expect(config.twins(of: lights[3]).isEmpty, "Ausgeblendete zählen nicht mehr als Zwillinge")
     }
 
     @Test func widgetBackendLeavesAppleHomeToTheApp() async throws {

@@ -9,6 +9,11 @@ import Foundation
 /// Mit `segments` gilt `rgb` je Abschnitt, ohne `segments` für die ganze Lampe.
 /// Apple Home: `{"home": "list"}` zählt auf, was dort hängt, `{"home": "add", "bulb": "<Name>"}` nimmt eine Lampe
 /// in Lumi auf. Eine Birne aus Apple Home bekommt `power`, `brightness`, `kelvin` und `rgb` über HomeKit.
+extension Notification.Name {
+    /// Der Testkanal hat die Einrichtung direkt im Speicher geändert, die App soll sie neu lesen.
+    static let lumiSetupChanged = Notification.Name("lumiSetupChanged")
+}
+
 enum DebugCommands {
     static var url: URL { HomeStore.shared.directory.appending(path: "Library/Caches/debug-commands.json") }
 
@@ -93,11 +98,13 @@ enum DebugCommands {
                 guard let device = try await AppleHome.shared.devices(lights: true).first(where: { $0.bulb.name == name || $0.bulb.homeKitID == name }) else {
                     return GoveeLog.note("Debug \(index + 1) Apple Home: Lampe „\(name)“ nicht gefunden")
                 }
-                let twin = config.twin(named: device.bulb.name, model: device.model)
+                let twins = config.twins(of: device.bulb)
                 config.add(light: device.bulb, to: nil)
-                if let twin { config.hide(bulbIDs: [twin.id]) }
+                config.hide(bulbIDs: twins.map(\.id))
                 HomeStore.shared.save(config)
-                GoveeLog.note("Debug \(index + 1) Apple Home: „\(name)“ aufgenommen\(twin.map { ", Zwilling „\($0.name)“ ausgeblendet" } ?? "")")
+                // Sonst schreibt die App gleich ihre ältere Einrichtung aus dem Speicher zurück.
+                await MainActor.run { NotificationCenter.default.post(name: .lumiSetupChanged, object: nil) }
+                GoveeLog.note("Debug \(index + 1) Apple Home: „\(name)“ aufgenommen, Zwillinge ausgeblendet: \(twins.map(\.name).joined(separator: ", "))")
             } catch {
                 GoveeLog.note("Debug \(index + 1) Apple Home: \(error.localizedDescription)")
             }
@@ -123,7 +130,8 @@ enum DebugCommands {
         if step["state"] as? Bool == true {
             do {
                 let state = try await AppleHome.shared.state(of: bulb)
-                GoveeLog.note("Debug \(index + 1) HomeKit Zustand: an \(state.isOn.map(String.init) ?? "?"), Helligkeit \(state.brightness.map(String.init) ?? "?"), Farbe \(state.rgb.map { String(format: "%06X", $0) } ?? "-"), Kelvin \(state.kelvin.map(String.init) ?? "-"), erreichbar \(state.isOnline.map(String.init) ?? "?")")
+                let raw = try await AppleHome.shared.rawValues(of: bulb)
+                GoveeLog.note("Debug \(index + 1) HomeKit Zustand: an \(state.isOn.map(String.init) ?? "?"), Helligkeit \(state.brightness.map(String.init) ?? "?"), Farbe \(state.rgb.map { String(format: "%06X", $0) } ?? "-"), Kelvin \(state.kelvin.map(String.init) ?? "-"), erreichbar \(state.isOnline.map(String.init) ?? "?") | roh: Farbton \(raw.hue.map { String(Int($0)) } ?? "-"), Sättigung \(raw.saturation.map { String(Int($0)) } ?? "-"), Mired \(raw.mired.map(String.init) ?? "-")")
             } catch {
                 GoveeLog.note("Debug \(index + 1) HomeKit Zustand: \(error.localizedDescription)")
             }

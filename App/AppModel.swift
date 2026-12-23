@@ -74,6 +74,18 @@ final class AppModel {
         NotificationCenter.default.addObserver(forName: .lumiHomeKitChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.adoptHomeKitChange() }
         }
+        // Der Testkanal hat die Einrichtung im Speicher geändert.
+        NotificationCenter.default.addObserver(forName: .lumiSetupChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reloadSetupFromStore() }
+        }
+    }
+
+    /// Übernimmt eine Einrichtung, die am Modell vorbei in den Speicher geschrieben wurde, und schreibt sie weiter.
+    private func reloadSetupFromStore() {
+        let fresh = store.loadConfig()
+        guard fresh != config else { return }
+        update { $0 = fresh }
+        Task { await refreshStates(silently: true) }
     }
 
     var isSetUp: Bool { !config.bulbs.isEmpty }
@@ -319,21 +331,25 @@ final class AppModel {
         reloadWidgets()
     }
 
-    /// Übernimmt eine Steckdose oder Lampe aus Apple Home. Gibt es dieselbe Birne auch bei Govee, wird die ausgeblendet.
+    /// Übernimmt eine Steckdose oder Lampe aus Apple Home. Gibt es dieselben Birnen auch bei Govee, werden die ausgeblendet.
     func add(_ device: AppleHome.Device) {
         let room = config.rooms.first { $0.name.localizedCaseInsensitiveCompare(device.roomName ?? "") == .orderedSame }
-        let twin = device.bulb.isHomeKitLight ? config.twin(named: device.bulb.name, model: device.model) : nil
+        let twins = device.bulb.isHomeKitLight ? config.twins(of: device.bulb) : []
         update { config in
             if device.bulb.isPlug {
                 config.add(plug: device.bulb, to: room?.id)
             } else {
                 // Die Lampe aus Apple Home erbt den Raum ihres Zwillings, wenn Apple Home keinen passenden nennt.
-                let twinRoom = twin.flatMap { twin in config.lamps.first { $0.bulbIDs.contains(twin.id) }?.roomID }
+                let twinRoom = twins.compactMap { twin in config.lamps.first { $0.bulbIDs.contains(twin.id) }?.roomID }.first
                 config.add(light: device.bulb, to: room?.id ?? twinRoom)
-                if let twin { config.hide(bulbIDs: [twin.id]) }
+                config.hide(bulbIDs: twins.map(\.id))
             }
         }
-        if let twin { showNotice("„\(twin.name)“ aus der Govee-Liste ausgeblendet, die Lampe läuft jetzt über Apple Home.", symbol: "eye.slash") }
+        if twins.count == 1 {
+            showNotice("„\(twins[0].name)“ aus der Govee-Liste ausgeblendet, die Lampe läuft jetzt über Apple Home.", symbol: "eye.slash")
+        } else if twins.count > 1 {
+            showNotice("\(twins.count) Govee-Birnen \(twins[0].sku) ausgeblendet, sie laufen jetzt über Apple Home.", symbol: "eye.slash")
+        }
         if let controller = try? currentController() { refreshHomeKit(with: controller) }
     }
 

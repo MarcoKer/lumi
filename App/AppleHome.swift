@@ -104,7 +104,26 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
 
     private static func bulb(for found: Found) -> Bulb {
         let id = found.service.uniqueIdentifier.uuidString
-        return found.isLight ? HomeKitLight.bulb(id: id, name: found.name, features: found.features) : .plug(id: id, name: found.name)
+        guard found.isLight else { return .plug(id: id, name: found.name) }
+        return HomeKitLight.bulb(id: id, name: found.name, features: found.features, model: found.accessory.model)
+    }
+
+    /// Lässt die Lampe kurz blinken, damit man sie im Raum findet, so wie die Home-App es tut.
+    func identify(_ bulb: Bulb) async throws {
+        let found = try await find(bulb, wait: 4)
+        do {
+            try await found.accessory.identify()
+        } catch {
+            note(error, bulb)
+            throw LightError.homeKit("„\(bulb.name)“ hat nicht reagiert. Prüfe in der Home-App, ob die Lampe erreichbar ist.")
+        }
+    }
+
+    /// Für den Testkanal: die rohen Werte, wie Apple Home sie gerade liefert.
+    func rawValues(of bulb: Bulb) async throws -> HomeKitLight.Values {
+        let found = try await find(bulb, wait: 4)
+        for characteristic in found.relevant { try await characteristic.readValue() }
+        return found.values
     }
 
     // MARK: Lesen und Schalten
@@ -121,7 +140,7 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
         }
         let values = found.values
         cached[found.service.uniqueIdentifier] = (values, found.features)
-        return HomeKitLight.state(from: values, features: found.features, previous: store.loadStates()[bulb.id])
+        return HomeKitLight.state(from: values, features: found.features)
     }
 
     func send(_ command: BulbCommand, to bulb: Bulb) async throws {
@@ -234,23 +253,37 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
     private func noteChange(service id: UUID, type: String, number: Double?) {
         guard let bulb = watched[id], var entry = cached[id] else { return }
         let changed: HomeKitLight.Write
+        let known: Bool, isNew: Bool
         switch type {
-        case HMCharacteristicTypePowerState: changed = .power(number == 1)
-        case HMCharacteristicTypeBrightness: changed = .brightness(Int(number ?? 0))
-        case HMCharacteristicTypeHue: changed = .hue(number ?? 0)
-        case HMCharacteristicTypeSaturation: changed = .saturation(number ?? 0)
-        case HMCharacteristicTypeColorTemperature: changed = .mired(Int(number ?? 0))
+        case HMCharacteristicTypePowerState:
+            let on = number == 1
+            (changed, known, isNew) = (.power(on), entry.values.isOn != nil, entry.values.isOn != on)
+        case HMCharacteristicTypeBrightness:
+            let value = Int(number ?? 0)
+            (changed, known, isNew) = (.brightness(value), entry.values.brightness != nil, entry.values.brightness != value)
+        case HMCharacteristicTypeHue:
+            let value = number ?? 0
+            (changed, known, isNew) = (.hue(value), entry.values.hue != nil, entry.values.hue != value)
+        case HMCharacteristicTypeSaturation:
+            let value = number ?? 0
+            (changed, known, isNew) = (.saturation(value), entry.values.saturation != nil, entry.values.saturation != value)
+        case HMCharacteristicTypeColorTemperature:
+            let value = Int(number ?? 0)
+            (changed, known, isNew) = (.mired(value), entry.values.mired != nil, entry.values.mired != value)
         default: return
         }
+        // Nach dem Anmelden schickt Apple Home erst einmal alle Werte, in beliebiger Reihenfolge. Was Lumi schon kennt,
+        // ist keine Änderung; was sie noch nicht kannte, ist nur eine Ergänzung und sagt nichts über den Farbmodus.
+        guard isNew else { return }
         Self.apply(changed, to: &entry.values)
         entry.values.isReachable = true
         cached[id] = entry
-        let state = HomeKitLight.state(from: entry.values, features: entry.features, previous: store.loadStates()[bulb.id], changed: changed)
+        let state = HomeKitLight.state(from: entry.values, features: entry.features, changed: known ? changed : nil)
         store.update(bulb.id) { stored in
             stored = state
             return true
         }
-        GoveeLog.note("HomeKit meldet: „\(bulb.name)“ \(Self.describe(changed))")
+        GoveeLog.note("HomeKit meldet: „\(bulb.name)“ \(Self.describe(changed))\(known ? "" : " (erster Wert)")")
         NotificationCenter.default.post(name: .lumiHomeKitChanged, object: nil, userInfo: ["bulbID": bulb.id])
     }
 
