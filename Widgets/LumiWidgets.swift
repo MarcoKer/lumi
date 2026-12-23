@@ -211,9 +211,10 @@ struct RoomsProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<RoomsEntry>) -> Void) {
         Task {
-            _ = await WidgetData.freshTiles()
             let store = HomeStore.shared
             let focus = store.loadWidgetFocus()
+            // Wer gerade die Stimmungen aufklappt, soll nicht auf eine Abfrage der Lampen warten.
+            if focus == nil { _ = await WidgetData.freshTiles() }
             let scenes = focus.map { SceneChoice.available(for: $0.targetID, config: store.loadConfig()) } ?? []
             // Ein aufgeklappter Raum klappt zu seiner Zeit von selbst wieder zu.
             let dates = (WidgetData.entryDates() + (focus.map { [$0.until] } ?? [])).sorted()
@@ -256,27 +257,45 @@ struct RoomsWidgetView: View {
     var body: some View {
         if visible.isEmpty {
             SetupHint()
-        } else if let focus = entry.focus, let tile = entry.tiles.first(where: { $0.id == focus }) {
-            RoomScenesView(tile: tile, scenes: entry.scenes)
-                .padding(inset)
         } else {
-            // Die Kacheln teilen sich die ganze Höhe: Bei drei Räumen sind sie doppelt so hoch wie bei acht.
-            GeometryReader { geometry in
-                let cell = Self.cellSize(for: visible.count, columns: columns, in: geometry.size, spacing: spacing)
-                Grid(horizontalSpacing: spacing, verticalSpacing: spacing) {
-                    ForEach(Array(stride(from: 0, to: visible.count, by: columns)), id: \.self) { start in
-                        GridRow {
-                            ForEach(visible[start..<min(start + columns, visible.count)]) { tile($0, in: cell) }
-                            // Leere Plätze auffüllen, damit alle Kacheln gleich breit bleiben.
-                            ForEach(0..<(start + columns - min(start + columns, visible.count)), id: \.self) { _ in
-                                Color.clear
-                            }
-                        }
-                        .frame(height: cell.height)
-                    }
+            // Stern und Zurück schieben die Fläche wie eine Karte zur Seite: Die Räume gleiten nach links hinaus,
+            // die Stimmungen kommen von rechts herein, zurück genauso umgekehrt.
+            ZStack {
+                if let focus = entry.focus, let tile = entry.tiles.first(where: { $0.id == focus }) {
+                    RoomScenesView(tile: tile, scenes: entry.scenes)
+                        .padding(inset)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                } else {
+                    grid
+                        .padding(inset)
+                        .transition(.move(edge: .leading).combined(with: .opacity))
                 }
             }
-            .padding(inset)
+            .animation(.easeInOut(duration: 0.45), value: entry.focus)
+        }
+    }
+
+    /// Die Kacheln teilen sich die ganze Höhe: Bei drei Räumen sind sie doppelt so hoch wie bei acht.
+    /// Bleibt in der letzten Reihe eine Kachel allein, wird sie so breit wie zwei.
+    private var grid: some View {
+        GeometryReader { geometry in
+            let cell = Self.cellSize(for: visible.count, columns: columns, in: geometry.size, spacing: spacing)
+            let wide = CGSize(width: geometry.size.width, height: cell.height)
+            Grid(horizontalSpacing: spacing, verticalSpacing: spacing) {
+                ForEach(Array(stride(from: 0, to: visible.count, by: columns)), id: \.self) { start in
+                    let row = visible[start..<min(start + columns, visible.count)]
+                    GridRow {
+                        if row.count == 1, columns == 2, family != .systemSmall {
+                            tile(row[row.startIndex], in: wide).gridCellColumns(2)
+                        } else {
+                            ForEach(row) { tile($0, in: cell) }
+                            // Leere Plätze auffüllen, damit alle Kacheln gleich breit bleiben.
+                            ForEach(0..<(columns - row.count), id: \.self) { _ in Color.clear }
+                        }
+                    }
+                    .frame(height: cell.height)
+                }
+            }
         }
     }
 
