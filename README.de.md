@@ -86,7 +86,7 @@ Deckenlampe im Wohnzimmer mit Alltagswerten an, ab 22 Uhr glimmen Deckenlampe un
 geht aus, tagsüber geht alles dort aus), „Alles aus, wenn alle gehen“ (Lampen aus Apple Home; Steckdosen
 nur, wenn sie mit dem Raum schalten) und „Flur an, wenn jemand im Dunkeln kommt“ (warmes Licht mit 60 Prozent im Raum „Flur“).
 Weggehen und Ankommen brauchen die Standortfreigabe aller Bewohner in der Home-App. In der Home-App stehen sie unter Automationen
-als „Lumi Automation: …“. Die Kaffeemaschine vor dem Wecker ist die „Steckdose zum Wecken“ weiter unten.
+als „Lumi · …“. Die Kaffeemaschine vor dem Wecker ist die „Steckdose zum Wecken“ weiter unten.
 
 **Steckdosen** (zum Beispiel Refoss oder Meross MSS210):
 

@@ -35,8 +35,10 @@ enum HomeAutomations {
         }
     }
 
-    /// So heißen die Automationen in der Home-App.
-    static let prefix = "Lumi Automation: "
+    /// So heißen die Automationen in der Home-App. Der alte Name „Lumi Automation: …“ wird einmal weggeräumt: Die Zentrale
+    /// behielt unter ihm einen toten Stand, nachdem Automationen gelöscht und gleich neu angelegt worden waren.
+    static let prefix = "Lumi · "
+    static let legacyPrefix = "Lumi Automation: "
     static let tvName = prefix + "Fernseher an, Filmabend"
     static let tvOffEveningName = prefix + "Fernseher aus, Deckenlicht"
     static let tvOffNightName = prefix + "Fernseher aus, Nachtlicht"

@@ -41,6 +41,10 @@ targets:
         NSSupportsLiveActivities: true
         # „Widget live halten“: eine stumme Tonspur hält Lumi im Hintergrund wach, damit es die Lampen weiter abfragt.
         UIBackgroundModes: [audio]
+        # Testkanal: `lumi://debug?steps=<JSON>` startet Lumi mit Testschritten, siehe App/DebugCommands.swift.
+        CFBundleURLTypes:
+          - CFBundleURLName: $(LUMI_BUNDLE_ID)
+            CFBundleURLSchemes: [lumi]
         NSHomeKitUsageDescription: Lumi schaltet eure Lampen und Steckdosen aus Apple Home und zeigt, was dort gerade leuchtet.
         NSLocalNetworkUsageDescription: Lumi steuert eure Govee-Lampen direkt im WLAN, das geht viel schneller als über das Internet.
         UILaunchScreen: {}

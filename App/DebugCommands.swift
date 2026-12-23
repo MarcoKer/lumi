@@ -18,6 +18,23 @@ extension Notification.Name {
 enum DebugCommands {
     static var url: URL { HomeStore.shared.directory.appending(path: "Library/Caches/debug-commands.json") }
 
+    /// Testschritte per URL, wenn das Kopieren der Datei nicht geht: `lumi://debug?steps=<JSON, URL-kodiert>`,
+    /// etwa mit `xcrun devicectl device process launch --payload-url`.
+    nonisolated static func run(from url: URL) async {
+        guard url.host == "debug",
+              let steps = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "steps" })?.value,
+              let data = steps.data(using: .utf8) else {
+            return GoveeLog.note("Debug: URL ohne Schritte")
+        }
+        try? FileManager.default.createDirectory(at: Self.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        do {
+            try data.write(to: Self.url)
+        } catch {
+            return GoveeLog.note("Debug: Schritte nicht ablegbar: \(error.localizedDescription)")
+        }
+        await runIfPresent()
+    }
+
     nonisolated static func runIfPresent() async {
         guard let data = try? Data(contentsOf: url) else { return }
         try? FileManager.default.removeItem(at: url)
@@ -183,6 +200,43 @@ enum DebugCommands {
             }
         case "match":
             await matchHomeLights(index: index, config: &config)
+        case "probe", "probeEnd":
+            do {
+                if action == "probe" {
+                    let name = step["bulb"] as? String ?? ""
+                    var bulb = config.bulbs.first { $0.id == name || $0.name == name }
+                    if bulb == nil {
+                        bulb = try await AppleHome.shared.devices(lights: true).first { $0.bulb.name == name || $0.bulb.homeKitID == name }?.bulb
+                    }
+                    guard let bulb else { return GoveeLog.note("Debug \(index + 1) Probe: Lampe „\(name)“ unbekannt") }
+                    let tv = step["tv"] as? Bool == true ? HomeAutomations.Settings.load().tv : nil
+                    // Zeitfenster: "window": evening/night/day, oder "from"/"to" als "HH:MM", "sunset", "sunrise".
+                    func bound(_ text: String?) -> HomeAutomations.Bound? {
+                        guard let text else { return nil }
+                        if text == "sunset" { return .sunset }
+                        if text == "sunrise" { return .sunrise }
+                        let parts = text.split(separator: ":").compactMap { Int($0) }
+                        return parts.count == 2 ? .time(hour: parts[0], minute: parts[1]) : nil
+                    }
+                    var window: HomeAutomations.Window? = switch step["window"] as? String {
+                    case "evening": HomeAutomations.eveningWindow
+                    case "night": HomeAutomations.nightWindow
+                    case "day": HomeAutomations.dayWindow
+                    default: nil
+                    }
+                    if let from = bound(step["from"] as? String), let to = bound(step["to"] as? String) { window = .init(start: from, end: to) }
+                    // "after": "HH:MM" prüft die einfachste Bedingung überhaupt, nur „nach dieser Uhrzeit“.
+                    if let after = bound(step["after"] as? String) { window = .init(start: after, end: after) }
+                    let probeName = (step["name"] as? String).map { AppleHome.probeName + " " + $0 } ?? AppleHome.probeName
+                    try await AppleHome.shared.addProbe(for: bulb, tv: tv, window: window, brightness: step["brightness"] as? Int ?? 50, name: probeName)
+                    GoveeLog.note("Debug \(index + 1) Probe: Automation „\(AppleHome.probeName)“ für „\(bulb.name)“ angelegt")
+                } else {
+                    try await AppleHome.shared.removeProbe()
+                    GoveeLog.note("Debug \(index + 1) Probe: entfernt")
+                }
+            } catch {
+                GoveeLog.note("Debug \(index + 1) Probe: \(error.localizedDescription)")
+            }
         case "tv":
             do {
                 for line in try await AppleHome.shared.televisionReport() { GoveeLog.note("Debug \(index + 1) \(line)") }

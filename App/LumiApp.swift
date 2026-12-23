@@ -9,7 +9,13 @@ struct LumiApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
-                .onOpenURL { model.openSetup(at: $0) }
+                .onOpenURL { url in
+                    if url.scheme == "lumi" {
+                        Task.detached { await DebugCommands.run(from: url) }
+                    } else {
+                        model.openSetup(at: url)
+                    }
+                }
         }
         // iOS weckt Lumi nach einem Sonnenaufgang kurz auf, dann werden die nächsten Tage geplant.
         .backgroundTask(.urlSession(WakeUpScheduler.identifier)) {

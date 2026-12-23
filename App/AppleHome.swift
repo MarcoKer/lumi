@@ -539,14 +539,19 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
             throw LightError.homeKit("Auf diesem iPhone ist kein Zuhause in Apple Home eingerichtet.")
         }
         var stored = Self.storedAutomations
+        // Frühere Namen und liegengebliebene Proben einmal wegräumen.
+        for trigger in home.triggers where trigger.name.hasPrefix(HomeAutomations.legacyPrefix) { try? await home.removeTrigger(trigger) }
+        for set in home.actionSets where set.name.hasPrefix(HomeAutomations.legacyPrefix) { try? await home.removeActionSet(set) }
+        for key in stored.keys where !HomeAutomations.names.contains(key) { stored[key] = nil }
         var all: [Found]?
         for name in HomeAutomations.names {
             let signature = HomeAutomations.signature(of: name, settings: settings, config: config)
             let existing = home.triggers.first { $0.name == name }
             if signature == stored[name], existing != nil || signature == nil { continue }
-            if let existing { try await home.removeTrigger(existing) }
-            if let set = home.actionSets.first(where: { $0.name == name }) { try await home.removeActionSet(set) }
             guard let signature else {
+                // Abgeschaltet: weg damit.
+                if let existing { try await home.removeTrigger(existing) }
+                if let set = home.actionSets.first(where: { $0.name == name }) { try await home.removeActionSet(set) }
                 stored[name] = nil
                 Self.storedAutomations = stored
                 continue
@@ -593,7 +598,17 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
             }
             try await retrying("Automation „\(name)“") {
                 let set = try await actionSet(named: name, steps: steps, in: home, services: all)
-                try await add(trigger: HMEventTrigger(name: name, events: events, end: nil, recurrences: nil, predicate: predicate), set: set, to: home)
+                if let trigger = home.triggers.first(where: { $0.name == name }) as? HMEventTrigger {
+                    // An Ort und Stelle ändern: Löschen und Neuanlegen unter demselben Namen lässt die Zentrale mit einem
+                    // alten Stand zurück, danach feuert nichts mehr.
+                    try await trigger.updateEvents(events)
+                    try await trigger.updatePredicate(predicate)
+                    for other in trigger.actionSets where other.uniqueIdentifier != set.uniqueIdentifier { try await trigger.removeActionSet(other) }
+                    if !trigger.actionSets.contains(where: { $0.uniqueIdentifier == set.uniqueIdentifier }) { try await trigger.addActionSet(set) }
+                    try await trigger.enable(true)
+                } else {
+                    try await add(trigger: HMEventTrigger(name: name, events: events, end: nil, recurrences: nil, predicate: predicate), set: set, to: home)
+                }
             }
             stored[name] = signature
             Self.storedAutomations = stored
@@ -623,6 +638,45 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
         return set
     }
 
+    /// Eine Probe-Automation ohne Fernseher: Geht diese Lampe in Apple Home an, setzt die Zentrale sie auf 50 Prozent. So
+    /// zeigt sich, ob Lumis Automationen bei der Zentrale überhaupt auslösen. `removeProbe()` räumt sie wieder weg.
+    nonisolated static let probeName = HomeAutomations.prefix + "Probe"
+
+    /// Mit `tv` hängt die Probe am Einschalten des Fernsehers statt am Einschalten der Lampe, mit `window` bekommt sie
+    /// dieselbe Zeitbedingung wie eine „Fernseher aus“-Stufe.
+    func addProbe(for bulb: Bulb, tv: HomeKitLink? = nil, window: HomeAutomations.Window? = nil, brightness level: Int = 50, name: String = probeName) async throws {
+        let manager = try await loadedManager(wait: 4)
+        guard let home = manager.primaryHome ?? manager.homes.first else {
+            throw LightError.homeKit("Auf diesem iPhone ist kein Zuhause in Apple Home eingerichtet.")
+        }
+        let found = try await find(bulb, wait: 4)
+        guard let power = found.characteristic(HMCharacteristicTypePowerState), let brightness = found.characteristic(HMCharacteristicTypeBrightness) else {
+            throw LightError.homeKit("„\(bulb.name)“ hat in Apple Home keinen Schalter mit Helligkeit.")
+        }
+        try await removeProbe(named: name)
+        let set = try await home.addActionSet(named: name)
+        try await set.addAction(HMCharacteristicWriteAction(characteristic: power, targetValue: NSNumber(value: true)))
+        try await set.addAction(HMCharacteristicWriteAction(characteristic: brightness, targetValue: NSNumber(value: level)))
+        let event = if let tv {
+            HMCharacteristicEvent(characteristic: try self.power(of: tv, in: manager), triggerValue: NSNumber(value: 1))
+        } else {
+            HMCharacteristicEvent(characteristic: power, triggerValue: NSNumber(value: true))
+        }
+        // Anfang gleich Ende heißt hier: nur „nach dem Anfang“, die einfachste Bedingung.
+        let predicate = window.map { $0.start == $0.end ? Self.after($0.start) : Self.predicate(for: $0) }
+        try await add(trigger: HMEventTrigger(name: name, events: [event], end: nil, recurrences: nil, predicate: predicate), set: set, to: home)
+        GoveeLog.note("Apple Home: Probe „\(name)“ hängt an \(tv?.name ?? bulb.name), Bedingung \(predicate?.predicateFormat.replacingOccurrences(of: "\n", with: " ") ?? "keine")")
+    }
+
+    /// Ohne Namen gehen alle Proben weg.
+    func removeProbe(named name: String? = nil) async throws {
+        let manager = try await loadedManager(wait: 4)
+        for home in manager.homes {
+            for trigger in home.triggers where name.map({ trigger.name == $0 }) ?? trigger.name.hasPrefix(Self.probeName) { try await home.removeTrigger(trigger) }
+            for set in home.actionSets where name.map({ set.name == $0 }) ?? set.name.hasPrefix(Self.probeName) { try await home.removeActionSet(set) }
+        }
+    }
+
     /// Fernseher in Apple Home mit Erreichbarkeit und „Aktiv“-Wert, dazu Lumis Automationen mit letztem Auslösen. Für den
     /// Testkanal, wenn eine Automation nicht anspringt.
     func televisionReport() async throws -> [String] {
@@ -650,9 +704,11 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
             default: "keine"
             }
             lines.append("Zuhause „\(home.name)“: Zentrale \(hub), \(home.triggers.count) Automationen, \(home.actionSets.count) Szenen")
-            for trigger in home.triggers where trigger.name.hasPrefix(HomeAutomations.prefix) {
+            for trigger in home.triggers {
                 let condition = (trigger as? HMEventTrigger)?.predicate?.predicateFormat.replacingOccurrences(of: "\n", with: " ") ?? "-"
-                lines.append("Automation „\(trigger.name)“ an \(trigger.isEnabled), zuletzt \(trigger.lastFireDate.map(clock.string) ?? "nie"), Bedingung \(condition)")
+                let kind = trigger is HMEventTrigger ? "Ereignis" : trigger is HMTimerTrigger ? "Zeit" : "?"
+                let sets = trigger.actionSets.map(\.name).joined(separator: ", ")
+                lines.append("Automation „\(trigger.name)“ (\(kind)) an \(trigger.isEnabled), zuletzt \(trigger.lastFireDate.map(clock.string) ?? "nie"), Szenen [\(sets)], Bedingung \(condition)")
             }
         }
         return lines
