@@ -97,10 +97,14 @@ final class AppModel {
 
     /// Übernimmt eine Einrichtung, die am Modell vorbei in den Speicher geschrieben wurde, und schreibt sie weiter.
     private func reloadSetupFromStore() {
+        exportsHomeScenes = UserDefaults.standard.bool(forKey: "exportsHomeScenes")
         let fresh = store.loadConfig()
-        guard fresh != config else { return }
-        update { $0 = fresh }
-        Task { await refreshStates(silently: true) }
+        if fresh != config {
+            update { $0 = fresh }
+            Task { await refreshStates(silently: true) }
+        } else {
+            syncHomeScenes(now: true)
+        }
     }
 
     var isSetUp: Bool { !config.bulbs.isEmpty }

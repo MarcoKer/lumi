@@ -33,6 +33,13 @@ enum DebugCommands {
                 await runHome(home, step: step, index: index, config: &config)
                 continue
             }
+            // Szenen-Export an- oder abschalten, wie der Schalter in den Einstellungen.
+            if let on = step["scenes"] as? Bool {
+                UserDefaults.standard.set(on, forKey: "exportsHomeScenes")
+                await MainActor.run { NotificationCenter.default.post(name: .lumiSetupChanged, object: nil) }
+                GoveeLog.note("Debug \(index + 1): Szenen in Apple Home \(on ? "an" : "aus")")
+                continue
+            }
             if step["trial"] as? Bool == true {
                 let alarm = HomeStore.shared.loadWakeUp()
                 let target = alarm.targetID.flatMap(LightTarget.init(id:)) ?? config.heartTarget
