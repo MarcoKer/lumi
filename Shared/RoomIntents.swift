@@ -146,10 +146,47 @@ struct RoomActionIntent: AppIntent {
         guard let target = LightTarget(id: targetID), let action = LightAction(id: actionID) else {
             throw LightError.nothingFound
         }
+        // Eine gewählte Stimmung klappt den Raum im Widget wieder zu.
+        HomeStore.shared.saveWidgetFocus(nil)
         defer { WidgetCenter.shared.reloadAllTimelines() }
         try await LightController.current().run(action, on: target)
         return .result()
     }
+}
+
+/// Der Stern auf einer Raumkachel: Das Räume-Widget zeigt dann die Stimmungen dieses Raums.
+struct ShowRoomScenesIntent: AppIntent {
+    static let title: LocalizedStringResource = "Stimmungen zeigen"
+    static let isDiscoverable = false
+
+    @Parameter(title: "Raum") var targetID: String
+
+    init() {}
+    init(targetID: String) { self.targetID = targetID }
+
+    func perform() async throws -> some IntentResult {
+        HomeStore.shared.saveWidgetFocus(WidgetFocus(targetID: targetID))
+        WidgetCenter.shared.reloadTimelines(ofKind: RoomsWidgetKind.rooms)
+        return .result()
+    }
+}
+
+/// Zurück zu den Räumen.
+struct HideRoomScenesIntent: AppIntent {
+    static let title: LocalizedStringResource = "Räume zeigen"
+    static let isDiscoverable = false
+
+    init() {}
+
+    func perform() async throws -> some IntentResult {
+        HomeStore.shared.saveWidgetFocus(nil)
+        WidgetCenter.shared.reloadTimelines(ofKind: RoomsWidgetKind.rooms)
+        return .result()
+    }
+}
+
+enum RoomsWidgetKind {
+    static let rooms = "rooms"
 }
 
 /// Knopf im Widget, der die passende Fassung des Befehls nimmt: direkt im Widget oder in der App, wenn ein Verlauf

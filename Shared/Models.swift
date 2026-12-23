@@ -262,6 +262,12 @@ struct HomeConfig: Codable, Hashable, Sendable {
         }.filter { !$0.isEmpty }
     }
 
+    /// Eigene Stimmungen, die eine Lampe im Ziel betreffen.
+    func customScenes(for target: LightTarget) -> [CustomScene] {
+        let ids = Set(allLamps(in: target).flatMap(\.bulbIDs))
+        return scenes.filter { !ids.isDisjoint(with: $0.bulbs.keys) }
+    }
+
     /// Effekte, die mindestens eine Birne im Ziel beherrscht.
     func effectNames(for target: LightTarget) -> [String] {
         var names: [String] = []

@@ -175,6 +175,30 @@ enum WidgetData {
 struct RoomsEntry: TimelineEntry {
     var date = Date.now
     let tiles: [RoomTile]
+    /// Raum, der gerade seine Stimmungen zeigt (ID eines `LightTarget`), sonst die Raumkacheln.
+    var focus: String?
+    var scenes: [SceneChoice] = []
+}
+
+/// Eine Stimmung als Knopf im Widget.
+struct SceneChoice: Hashable, Identifiable {
+    let action: LightAction
+    let title: String
+    let symbol: String
+    /// Lichtfarbe der Stimmung für den Knopf.
+    let rgb: Int
+    var id: String { action.id }
+
+    /// Eigene Stimmungen zuerst, dann die fertigen.
+    static func available(for targetID: String, config: HomeConfig) -> [SceneChoice] {
+        guard let target = LightTarget(id: targetID) else { return [] }
+        let custom = config.customScenes(for: target).map {
+            SceneChoice(action: .custom($0.id), title: $0.name, symbol: $0.symbol, rgb: $0.previewRGBs.first ?? 0xFFFFFF)
+        }
+        return custom + PresetScene.allCases.map {
+            SceneChoice(action: .preset($0), title: $0.title, symbol: $0.symbol, rgb: $0.previewRGBs.first ?? 0xFFFFFF)
+        }
+    }
 }
 
 struct RoomsProvider: TimelineProvider {
@@ -188,7 +212,15 @@ struct RoomsProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<RoomsEntry>) -> Void) {
         Task {
             _ = await WidgetData.freshTiles()
-            let entries = WidgetData.entryDates().map { RoomsEntry(date: $0, tiles: WidgetData.tiles(at: $0)) }
+            let store = HomeStore.shared
+            let focus = store.loadWidgetFocus()
+            let scenes = focus.map { SceneChoice.available(for: $0.targetID, config: store.loadConfig()) } ?? []
+            // Ein aufgeklappter Raum klappt zu seiner Zeit von selbst wieder zu.
+            let dates = (WidgetData.entryDates() + (focus.map { [$0.until] } ?? [])).sorted()
+            let entries = dates.map { date in
+                let isOpen = focus.map { $0.until > date } ?? false
+                return RoomsEntry(date: date, tiles: WidgetData.tiles(at: date), focus: isOpen ? focus?.targetID : nil, scenes: isOpen ? scenes : [])
+            }
             completion(Timeline(entries: entries, policy: .after(WidgetData.nextRefresh)))
         }
     }
@@ -196,12 +228,12 @@ struct RoomsProvider: TimelineProvider {
 
 struct RoomsWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "rooms", provider: RoomsProvider()) { entry in
-            RoomsWidgetView(tiles: entry.tiles)
+        StaticConfiguration(kind: RoomsWidgetKind.rooms, provider: RoomsProvider()) { entry in
+            RoomsWidgetView(entry: entry)
                 .containerBackground(.background, for: .widget)
         }
         .configurationDisplayName("Räume")
-        .description("Jeden Raum mit einem Tipp an- oder ausschalten. Klein: 4 Räume, mittel: 6, groß: 8.")
+        .description("Jedes Zimmer als Zeichnung, ein Tipp schaltet es. Der Stern zeigt die Stimmungen des Raums. Klein: 4 Räume, mittel: 4, groß: 8.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .contentMarginsDisabled()
     }
@@ -209,23 +241,22 @@ struct RoomsWidget: Widget {
 
 struct RoomsWidgetView: View {
     @Environment(\.widgetFamily) private var family
-    let tiles: [RoomTile]
+    let entry: RoomsEntry
 
-    private var columns: Int { family == .systemMedium ? 3 : 2 }
+    private var columns: Int { 2 }
 
     private var visible: [RoomTile] {
-        let slots = switch family {
-        case .systemSmall: 4
-        case .systemMedium: 6
-        default: 8
-        }
+        let slots = family == .systemLarge ? 8 : 4
         // Reicht der Platz nicht, fällt „Alle Lampen“ am Ende weg, nicht ein Raum.
-        return Array(tiles.prefix(slots))
+        return Array(entry.tiles.prefix(slots))
     }
 
     var body: some View {
         if visible.isEmpty {
             SetupHint()
+        } else if let focus = entry.focus, let tile = entry.tiles.first(where: { $0.id == focus }) {
+            RoomScenesView(tile: tile, scenes: entry.scenes)
+                .padding(family == .systemSmall ? 10 : 12)
         } else {
             Grid(horizontalSpacing: 8, verticalSpacing: 8) {
                 ForEach(Array(stride(from: 0, to: visible.count, by: columns)), id: \.self) { start in
@@ -244,14 +275,129 @@ struct RoomsWidgetView: View {
 
     @ViewBuilder
     private func tile(_ tile: RoomTile) -> some View {
-        if family == .systemLarge, visible.count <= 4 {
-            // Bei bis zu vier Räumen ist im großen Widget Platz für die Zeichnungen.
-            RoomSceneButton(tile: tile, layout: .tall)
-        } else if family == .systemLarge {
-            RoomTileButton(tile: tile)
-        } else {
-            RoomTileButton(tile: tile, isCompact: true, showsStatus: family == .systemMedium)
+        switch family {
+        case .systemSmall: RoomTileButton(tile: tile, isCompact: true, showsStatus: false)
+        case .systemMedium: RoomCard(tile: tile, scale: 0.42)
+        default: RoomCard(tile: tile, scale: visible.count <= 4 ? 0.62 : 0.5)
         }
+    }
+}
+
+/// Raumkachel mit Zeichnung: Die Fläche schaltet den Raum, der Stern oben rechts öffnet seine Stimmungen.
+struct RoomCard: View {
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    let tile: RoomTile
+    let scale: CGFloat
+
+    var body: some View {
+        if renderingMode == .fullColor {
+            let isOn = tile.summary.isOn
+            let config = HomeStore.shared.loadConfig()
+            let foreground: Color = isOn ? LightStyle(rgb: tile.summary.displayRGB).foreground : .white
+            ZStack(alignment: .topTrailing) {
+                RoomIntentButton(targetID: tile.room.id, turnOn: !isOn, runsInApp: tile.runsInApp) {
+                    RoomScene(
+                        kind: .init(symbol: tile.room.symbol), lit: isOn ? 1 : 0, rgb: tile.summary.displayRGB,
+                        scale: scale, trailing: 6, decor: SceneDecor.current(config: config), mood: Self.mood(of: tile, config: config)
+                    )
+                    .overlay(alignment: .leading) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(tile.room.name).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                            Text(status).font(.caption2).opacity(0.85).lineLimit(1)
+                        }
+                        .foregroundStyle(foreground)
+                        .padding(.leading, 10)
+                        // Der Name darf in die linke Hälfte der Zeichnung ragen, dort ist nur Wand.
+                        .padding(.trailing, 210 * scale * 0.5)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .clipShape(.rect(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tile.room.name)
+                .accessibilityValue(status)
+                .accessibilityAddTraits(.isToggle)
+                Button(intent: ShowRoomScenesIntent(targetID: tile.room.id)) {
+                    Image(systemName: "sparkles")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(5)
+                        .background(.black.opacity(0.3), in: .circle)
+                }
+                .buttonStyle(.plain)
+                .padding(4)
+                .accessibilityLabel("Stimmungen für \(tile.room.name)")
+            }
+        } else {
+            // Im getönten Homescreen wäre die Zeichnung nur ein Fleck.
+            RoomTileButton(tile: tile)
+        }
+    }
+
+    private var status: String {
+        guard tile.summary.isOn else { return "Aus" }
+        return tile.summary.brightness.map { "An, \($0) %" } ?? "An"
+    }
+
+    /// Stimmung, die in diesem Raum gerade an ist.
+    static func mood(of tile: RoomTile, config: HomeConfig) -> SceneMood? {
+        guard case .room(let id)? = LightTarget(id: tile.room.id), let action = HomeStore.shared.loadMoods()[id] else { return nil }
+        return SceneMood(action, config: config)
+    }
+}
+
+/// Die Stimmungen eines Raums als Knöpfe, mit dem Weg zurück zu den Räumen.
+struct RoomScenesView: View {
+    @Environment(\.widgetFamily) private var family
+    let tile: RoomTile
+    let scenes: [SceneChoice]
+
+    private var columns: Int { family == .systemSmall ? 2 : 4 }
+    private var rows: Int { family == .systemLarge ? 4 : 2 }
+
+    var body: some View {
+        let shown = Array(scenes.prefix(columns * rows))
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: tile.room.symbol).font(.caption)
+                Text(tile.room.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Spacer(minLength: 0)
+                Button(intent: HideRoomScenesIntent()) {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.bold))
+                        .padding(6)
+                        .background(.fill.tertiary, in: .circle)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Zurück zu den Räumen")
+            }
+            .fontDesign(.rounded)
+            Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+                ForEach(Array(stride(from: 0, to: shown.count, by: columns)), id: \.self) { start in
+                    GridRow {
+                        ForEach(shown[start..<min(start + columns, shown.count)]) { scene(_: $0) }
+                        ForEach(0..<(start + columns - min(start + columns, shown.count)), id: \.self) { _ in Color.clear }
+                    }
+                }
+            }
+        }
+    }
+
+    private func scene(_ choice: SceneChoice) -> some View {
+        let style = LightStyle(rgb: choice.rgb)
+        return RoomIntentButton(targetID: tile.id, action: choice.action, runsInApp: tile.runsInApp) {
+            VStack(spacing: 3) {
+                Image(systemName: choice.symbol).font(family == .systemSmall ? .caption : .body)
+                Text(choice.title).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6).allowsTightening(true)
+            }
+            .fontDesign(.rounded)
+            .foregroundStyle(style.foreground)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 3)
+            .background(style.gradient, in: .rect(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(tile.room.name) \(choice.title)")
     }
 }
 

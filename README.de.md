@@ -185,8 +185,10 @@ Herzen im Zimmer. Haustier und Jahrestag stellt ihr unter Einstellungen > „Ihr
 
 ## Widgets
 
-- **Räume**: jeder Raum ist eine Kachel, ein Tipp schaltet ihn. Klein zeigt vier Kacheln, mittel sechs, groß acht,
-  bei bis zu vier Räumen mit Zeichnung.
+- **Räume**: jeder Raum ist eine Kachel mit seiner Zeichnung, ein Tipp schaltet ihn. Der Stern oben rechts auf der Kachel
+  klappt die Stimmungen des Raums auf (eure eigenen zuerst, dann die fertigen); ein Tipp darauf schaltet sie nur in diesem Raum,
+  danach zeigt das Widget wieder die Räume, spätestens nach 45 Sekunden von selbst. Langes Drücken geht in Widgets nicht,
+  das öffnet immer das Menü von iOS. Klein zeigt vier Räume ohne Zeichnung, mittel vier, groß acht mit Zeichnung.
 - **Ein Raum**: schalten und dimmen, in Mittel auch Weißton und Farben. Raum wählen: lange drücken > Widget bearbeiten.
 - **Raum umschalten**: Taste fürs Kontrollzentrum, den Sperrbildschirm oder die Aktionstaste.
 

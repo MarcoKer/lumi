@@ -46,6 +46,20 @@ struct HomeStore: Sendable {
         }
     }
 
+    // MARK: Aufgeklappter Raum im Widget
+
+    private var widgetFocusURL: URL { directory.appending(path: "widget-focus.json") }
+
+    /// Welcher Raum im Räume-Widget gerade seine Stimmungen zeigt, und bis wann. Danach klappt es von selbst zu.
+    func loadWidgetFocus(at date: Date = .now) -> WidgetFocus? {
+        guard let focus: WidgetFocus = read(widgetFocusURL), focus.until > date else { return nil }
+        return focus
+    }
+
+    func saveWidgetFocus(_ focus: WidgetFocus?) {
+        if let focus { write(focus, to: widgetFocusURL) } else { try? FileManager.default.removeItem(at: widgetFocusURL) }
+    }
+
     // MARK: Stimmung je Raum
 
     private var moodsURL: URL { directory.appending(path: "moods.json") }
@@ -178,6 +192,22 @@ struct HomeStore: Sendable {
         guard let data = try? JSONEncoder().encode(value) else { return }
         // Muss auch bei gesperrtem iPhone lesbar sein, sonst scheitern Siri und Widget.
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+}
+
+/// Ein Raum, der im Räume-Widget gerade seine Stimmungen zeigt. Ein Tipp auf den Stern öffnet ihn, eine Stimmung oder
+/// die Zeit schließt ihn wieder.
+struct WidgetFocus: Codable, Hashable, Sendable {
+    /// ID eines `LightTarget`.
+    var targetID: String
+    var until: Date
+
+    /// So lange bleibt der Raum offen, wenn niemand etwas antippt.
+    static let duration: TimeInterval = 45
+
+    init(targetID: String, from now: Date = .now) {
+        self.targetID = targetID
+        until = now.addingTimeInterval(Self.duration)
     }
 }
 

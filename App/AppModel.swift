@@ -485,10 +485,7 @@ final class AppModel {
     }
 
     /// Eigene Szenen, die zu den Lampen im Ziel gehören.
-    func scenes(for target: LightTarget) -> [CustomScene] {
-        let ids = Set(config.allLamps(in: target).flatMap(\.bulbIDs))
-        return config.scenes.filter { !ids.isDisjoint(with: $0.bulbs.keys) }
-    }
+    func scenes(for target: LightTarget) -> [CustomScene] { config.customScenes(for: target) }
 
     /// Fragt die Effekte je Modell einmal ab. Ohne Antwort bleibt der Bereich einfach unsichtbar.
     func loadEffects(for target: LightTarget) async {

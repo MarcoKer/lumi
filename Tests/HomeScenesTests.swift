@@ -57,3 +57,31 @@ struct HomeScenesTests {
         #expect(HomeScenes.wanted(config: home(), presets: [.film]).map(\.name) == ["Wohnzimmer Filmabend"])
     }
 }
+
+/// Der aufgeklappte Raum im Räume-Widget.
+struct WidgetFocusTests {
+    let store = HomeStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+
+    @Test func focusOpensAndClosesByItself() throws {
+        let config = DemoBackend.config()
+        let living = LightTarget.room(config.rooms[0].id)
+        #expect(store.loadWidgetFocus() == nil)
+        let now = Date.now
+        store.saveWidgetFocus(WidgetFocus(targetID: living.id, from: now))
+        #expect(store.loadWidgetFocus(at: now)?.targetID == living.id)
+        #expect(store.loadWidgetFocus(at: now.addingTimeInterval(WidgetFocus.duration - 1)) != nil)
+        #expect(store.loadWidgetFocus(at: now.addingTimeInterval(WidgetFocus.duration + 1)) == nil, "Nach der Zeit klappt der Raum zu")
+        store.saveWidgetFocus(nil)
+        #expect(store.loadWidgetFocus(at: now) == nil)
+    }
+
+    @Test func customScenesBelongToTheirRooms() {
+        var config = DemoBackend.config()
+        let living = LightTarget.room(config.rooms[0].id), kitchen = LightTarget.room(config.rooms[2].id)
+        let dinner = CustomScene(name: "Essenszeit", bulbs: ["demo-7": BulbState(isOn: true)])
+        let film = CustomScene(name: "Film", bulbs: ["demo-1": BulbState(isOn: false), "demo-4": BulbState(isOn: true)])
+        config.scenes = [dinner, film]
+        #expect(config.customScenes(for: kitchen) == [dinner] && config.customScenes(for: living) == [film])
+        #expect(config.customScenes(for: .all) == [dinner, film] && config.customScenes(for: .lamp(config.lamps[0].id)) == [film])
+    }
+}
