@@ -244,6 +244,8 @@ struct RoomsWidgetView: View {
     let entry: RoomsEntry
 
     private var columns: Int { 2 }
+    private var spacing: CGFloat { 8 }
+    private var inset: CGFloat { family == .systemSmall ? 10 : 12 }
 
     private var visible: [RoomTile] {
         let slots = family == .systemLarge ? 8 : 4
@@ -256,30 +258,55 @@ struct RoomsWidgetView: View {
             SetupHint()
         } else if let focus = entry.focus, let tile = entry.tiles.first(where: { $0.id == focus }) {
             RoomScenesView(tile: tile, scenes: entry.scenes)
-                .padding(family == .systemSmall ? 10 : 12)
+                .padding(inset)
         } else {
-            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
-                ForEach(Array(stride(from: 0, to: visible.count, by: columns)), id: \.self) { start in
-                    GridRow {
-                        ForEach(visible[start..<min(start + columns, visible.count)]) { tile($0) }
-                        // Leere Plätze auffüllen, damit alle Kacheln gleich breit bleiben.
-                        ForEach(0..<(start + columns - min(start + columns, visible.count)), id: \.self) { _ in
-                            Color.clear
+            // Die Kacheln teilen sich die ganze Höhe: Bei drei Räumen sind sie doppelt so hoch wie bei acht.
+            GeometryReader { geometry in
+                let cell = Self.cellSize(for: visible.count, columns: columns, in: geometry.size, spacing: spacing)
+                Grid(horizontalSpacing: spacing, verticalSpacing: spacing) {
+                    ForEach(Array(stride(from: 0, to: visible.count, by: columns)), id: \.self) { start in
+                        GridRow {
+                            ForEach(visible[start..<min(start + columns, visible.count)]) { tile($0, in: cell) }
+                            // Leere Plätze auffüllen, damit alle Kacheln gleich breit bleiben.
+                            ForEach(0..<(start + columns - min(start + columns, visible.count)), id: \.self) { _ in
+                                Color.clear
+                            }
                         }
+                        .frame(height: cell.height)
                     }
                 }
             }
-            .padding(family == .systemSmall ? 10 : 12)
+            .padding(inset)
         }
     }
 
     @ViewBuilder
-    private func tile(_ tile: RoomTile) -> some View {
+    private func tile(_ tile: RoomTile, in cell: CGSize) -> some View {
         switch family {
         case .systemSmall: RoomTileButton(tile: tile, isCompact: true, showsStatus: false)
-        case .systemMedium: RoomCard(tile: tile, scale: 0.42)
-        default: RoomCard(tile: tile, scale: visible.count <= 4 ? 0.62 : 0.5)
+        default: RoomCard(tile: tile, scale: Self.sceneScale(for: cell), drop: Self.sceneDrop(for: cell), isRoomy: cell.height >= 100)
         }
+    }
+
+    /// Fläche einer Kachel, wenn sich `count` Kacheln in `columns` Spalten die Fläche `size` teilen.
+    static func cellSize(for count: Int, columns: Int, in size: CGSize, spacing: CGFloat) -> CGSize {
+        let rows = max(1, Int((Double(max(count, 1)) / Double(columns)).rounded(.up)))
+        return CGSize(
+            width: (size.width - spacing * CGFloat(columns - 1)) / CGFloat(columns),
+            height: (size.height - spacing * CGFloat(rows - 1)) / CGFloat(rows)
+        )
+    }
+
+    /// Das gezeichnete Zimmer ist 210 × 132 Punkte groß; es wächst mit der Kachel, bis Höhe oder Breite es bremsen.
+    static func sceneScale(for cell: CGSize) -> CGFloat {
+        let byHeight = (cell.height - 6) / 132
+        let byWidth = (cell.width - 16) / 210
+        return max(0.3, min(byHeight, byWidth, 0.9))
+    }
+
+    /// Ist die Kachel höher als die Zeichnung, steht das Zimmer unten und die Wand wächst nach oben.
+    static func sceneDrop(for cell: CGSize) -> CGFloat {
+        max(0, cell.height - 132 * sceneScale(for: cell) - 3)
     }
 }
 
@@ -288,6 +315,10 @@ struct RoomCard: View {
     @Environment(\.widgetRenderingMode) private var renderingMode
     let tile: RoomTile
     let scale: CGFloat
+    /// Leerraum über dem Zimmer, wenn die Kachel höher als die Zeichnung ist.
+    var drop: CGFloat = 0
+    /// Hohe Kachel: größere Schrift und ein größerer Stern.
+    var isRoomy = false
 
     var body: some View {
         if renderingMode == .fullColor {
@@ -298,15 +329,17 @@ struct RoomCard: View {
                 RoomIntentButton(targetID: tile.room.id, turnOn: !isOn, runsInApp: tile.runsInApp) {
                     RoomScene(
                         kind: .init(symbol: tile.room.symbol), lit: isOn ? 1 : 0, rgb: tile.summary.displayRGB,
-                        scale: scale, trailing: 6, decor: SceneDecor.current(config: config), mood: Self.mood(of: tile, config: config)
+                        scale: scale, trailing: 6, drop: drop, decor: SceneDecor.current(config: config), mood: Self.mood(of: tile, config: config)
                     )
-                    .overlay(alignment: .leading) {
+                    // In hohen Kacheln steht der Name oben an der freien Wand, in flachen mittig neben dem Zimmer.
+                    .overlay(alignment: isRoomy ? .topLeading : .leading) {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(tile.room.name).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
-                            Text(status).font(.caption2).opacity(0.85).lineLimit(1)
+                            Text(tile.room.name).font((isRoomy ? Font.subheadline : .caption).weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                            Text(status).font(isRoomy ? .caption : .caption2).opacity(0.85).lineLimit(1)
                         }
                         .foregroundStyle(foreground)
                         .padding(.leading, 10)
+                        .padding(.top, isRoomy ? 10 : 0)
                         // Der Name darf in die linke Hälfte der Zeichnung ragen, dort ist nur Wand.
                         .padding(.trailing, 210 * scale * 0.5)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -317,15 +350,16 @@ struct RoomCard: View {
                 .accessibilityLabel(tile.room.name)
                 .accessibilityValue(status)
                 .accessibilityAddTraits(.isToggle)
+                // Groß genug zum Treffen, auch wenn die Kachel klein ist.
                 Button(intent: ShowRoomScenesIntent(targetID: tile.room.id)) {
                     Image(systemName: "sparkles")
-                        .font(.caption2.weight(.bold))
+                        .font((isRoomy ? Font.footnote : .caption).weight(.bold))
                         .foregroundStyle(.white)
-                        .padding(5)
+                        .frame(width: isRoomy ? 30 : 26, height: isRoomy ? 30 : 26)
                         .background(.black.opacity(0.3), in: .circle)
                 }
                 .buttonStyle(.plain)
-                .padding(4)
+                .padding(isRoomy ? 6 : 4)
                 .accessibilityLabel("Stimmungen für \(tile.room.name)")
             }
         } else {
