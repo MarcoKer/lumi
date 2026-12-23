@@ -21,6 +21,7 @@ struct SettingsView: View {
                 }
 
                 SiriSection()
+                HomeScenesSection()
                 WakeUpSection()
                 CoffeeSection()
                 PersonalSection()
@@ -192,6 +193,34 @@ private struct TrialRow: View {
     private static func remaining(_ seconds: TimeInterval) -> String {
         let total = max(0, Int(seconds.rounded()))
         return total >= 60 ? String(format: "%d:%02d Minuten", total / 60, total % 60) : "\(total) Sekunden"
+    }
+}
+
+/// Lumis Stimmungen als Szenen in Apple Home, damit Siri sie ohne „Lumi“ versteht.
+private struct HomeScenesSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let hasHomeLamps = model.config.lights.contains(where: \.usesHomeKit)
+        if hasHomeLamps || model.exportsHomeScenes {
+            Section {
+                Toggle("Stimmungen als Szenen in Apple Home", isOn: Binding(get: { model.exportsHomeScenes }, set: { model.setExportsHomeScenes($0) }))
+                if model.exportsHomeScenes {
+                    let names = model.homeSceneNames.isEmpty ? model.wantedHomeScenes.map(\.name) : model.homeSceneNames
+                    if let problem = model.homeScenesProblem {
+                        Label(problem, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)
+                    } else if names.isEmpty {
+                        Text("Noch keine Szene: Erst Lampen aus Apple Home in Räume legen.").font(.footnote).foregroundStyle(.secondary)
+                    } else {
+                        Text(names.map { "„Hey Siri, \($0)“" }.joined(separator: ", ")).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            } header: {
+                Text("Szenen in Apple Home")
+            } footer: {
+                Text("Legt für jeden Raum mit Lampen aus Apple Home die Szenen Alltag, Gemütlich, Filmabend, Romantisch und Nachtlicht in der Home-App an, dazu eure eigenen Stimmungen, und hält sie aktuell. Siri versteht sie dann ohne „Lumi“, und Home-Automationen können sie schalten, etwa wenn der Fernseher angeht. Govee-Effekte und Stehlampen-Abschnitte gibt es dort nicht. Nur auf einem iPhone einschalten.")
+            }
+        }
     }
 }
 

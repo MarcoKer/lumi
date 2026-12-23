@@ -66,6 +66,13 @@ zeigt Lumi das binnen Sekunden, solange die App offen ist.
 - Im Widget schaltet Lumi Räume mit solchen Lampen über die App im Hintergrund, weil Apple HomeKit im Widget nicht zulässt.
   Die Taste im Kontrollzentrum schaltet dort nur die Govee-Lampen. Auf der Uhr fehlen sie.
 
+**Szenen in Apple Home:** Einstellungen > „Stimmungen als Szenen in Apple Home“ legt für jeden Raum mit Lampen aus Apple Home die
+Szenen „<Raum> Alltag“, „… Gemütlich“, „… Filmabend“, „… Romantisch“ und „… Nachtlicht“ sowie eure eigenen Stimmungen in der
+Home-App an, mit denselben Werten je Lampe wie in Lumi, und hält sie aktuell. Siri versteht sie dann ohne „Lumi“ im Satz
+(„Hey Siri, Wohnzimmer Filmabend“), und Home-Automationen können sie schalten, etwa „Wenn der Fernseher angeht, nach
+Sonnenuntergang: Wohnzimmer Filmabend“. Eine gleichnamige Szene in der Home-App übernimmt Lumi. Govee-Effekte und die Abschnitte
+der Stehlampen gibt es in Home-Szenen nicht. Nur auf einem der beiden iPhones einschalten, sonst legen beide dieselben Szenen an.
+
 **Steckdosen** (zum Beispiel Refoss oder Meross MSS210):
 
 - „Mit dem Raum schalten“ ist anfangs aus. Erst eingeschaltet geht sie bei „Raum aus“ und „Alles aus“ mit aus.

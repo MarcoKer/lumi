@@ -25,6 +25,12 @@ final class AppModel {
     private(set) var trialNote: String?
     /// Läuft gerade ein Abgleich mit der Home-Zentrale, wartet der nächste darauf.
     private var plugSyncTask: Task<Void, Never>?
+    /// Ob Lumis Stimmungen als Szenen in Apple Home stehen sollen. Pro iPhone, sonst legen beide dieselben Szenen an.
+    private(set) var exportsHomeScenes = UserDefaults.standard.bool(forKey: "exportsHomeScenes")
+    /// Szenen, die Lumi zuletzt in Apple Home geschrieben hat, und was dabei schiefging.
+    private(set) var homeSceneNames: [String] = []
+    private(set) var homeScenesProblem: String?
+    private var homeScenesTask: Task<Void, Never>?
     /// Zählt hoch bei jedem gesendeten Herz, für die Animation.
     private(set) var heartsSent = 0
     var isShowingError = false
@@ -177,6 +183,37 @@ final class AppModel {
         WidgetCenter.shared.reloadAllTimelines()
         LumiShortcuts.updateAppShortcutParameters()
         sync.push(config)
+        syncHomeScenes()
+    }
+
+    // MARK: Szenen in Apple Home
+
+    /// Die Szenen, die Lumi in Apple Home anlegt, solange der Export an ist.
+    var wantedHomeScenes: [HomeScenes.Scene] { exportsHomeScenes ? HomeScenes.wanted(config: config) : [] }
+
+    func setExportsHomeScenes(_ isOn: Bool) {
+        exportsHomeScenes = isOn
+        UserDefaults.standard.set(isOn, forKey: "exportsHomeScenes")
+        homeScenesProblem = nil
+        syncHomeScenes(now: true)
+    }
+
+    /// Bringt die Szenen in Apple Home auf den Stand der Stimmungen. Mehrere Änderungen kurz nacheinander werden zusammengefasst,
+    /// und nur wenn der Export an ist oder noch Szenen von Lumi dort liegen, sonst fragt iOS grundlos nach Apple Home.
+    private func syncHomeScenes(now: Bool = false) {
+        guard exportsHomeScenes || AppleHome.hasStoredScenes else { return }
+        homeScenesTask?.cancel()
+        homeScenesTask = Task { [weak self] in
+            if !now { try? await Task.sleep(for: .seconds(1.5)) }
+            guard !Task.isCancelled, let self else { return }
+            do {
+                homeSceneNames = try await AppleHome.shared.apply(scenes: wantedHomeScenes)
+                homeScenesProblem = nil
+            } catch {
+                homeScenesProblem = error.localizedDescription
+                GoveeLog.note("Apple Home: Szenen nicht geschrieben: \(error.localizedDescription)")
+            }
+        }
     }
 
     // MARK: Gemeinsamer Ordner
@@ -257,6 +294,7 @@ final class AppModel {
         await SleepScheduler.replanFromForeground()
         await WakeUpScheduler.reschedule()
         await syncPlugSchedule()
+        syncHomeScenes()
         await searchIfNeeded()
     }
 

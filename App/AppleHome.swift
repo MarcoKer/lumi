@@ -394,6 +394,65 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
         return manager
     }
 
+    // MARK: Szenen
+
+    private static let scenesKey = "homeScenes"
+
+    /// Welche Szenen Lumi in Apple Home angelegt hat, Name und Kennung des Inhalts.
+    private static var storedScenes: [String: String] {
+        get { UserDefaults.standard.dictionary(forKey: scenesKey) as? [String: String] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: scenesKey) }
+    }
+
+    /// Ob von Lumi noch Szenen in Apple Home liegen, die weg müssen, wenn der Export aus ist.
+    static var hasStoredScenes: Bool { !storedScenes.isEmpty }
+
+    /// Bringt die Szenen in Apple Home auf den Stand von Lumis Stimmungen. Eine Szene gleichen Namens, auch eine von Hand
+    /// angelegte, übernimmt Lumi und füllt sie neu. Was nicht mehr gewollt ist und von Lumi stammt, verschwindet.
+    /// Unveränderte Szenen werden nicht noch einmal geschrieben.
+    /// - Returns: Die Namen der Szenen, die jetzt in Apple Home stehen.
+    @discardableResult
+    func apply(scenes: [HomeScenes.Scene]) async throws -> [String] {
+        let manager = try await loadedManager(wait: 4)
+        guard let home = manager.primaryHome ?? manager.homes.first else {
+            throw LightError.homeKit("Auf diesem iPhone ist kein Zuhause in Apple Home eingerichtet.")
+        }
+        var stored = Self.storedScenes
+        let wanted = Set(scenes.map(\.name))
+        for name in stored.keys where !wanted.contains(name) {
+            if let set = home.actionSets.first(where: { $0.name == name }) { try await home.removeActionSet(set) }
+            stored[name] = nil
+            Self.storedScenes = stored
+        }
+        let all = try await services(wait: 4)
+        var changed = 0
+        for scene in scenes {
+            let existing = home.actionSets.first { $0.name == scene.name }
+            if stored[scene.name] == scene.signature, existing != nil { continue }
+            let set: HMActionSet
+            if let existing {
+                set = existing
+                for action in existing.actions { try await existing.removeAction(action) }
+            } else {
+                set = try await home.addActionSet(named: scene.name)
+            }
+            for step in scene.steps {
+                guard let found = Self.match(step.bulb, in: all) else { continue }
+                for command in step.commands {
+                    for write in HomeKitLight.writes(for: command, features: found.features) {
+                        guard let characteristic = found.characteristic(Self.characteristicType(of: write)) else { continue }
+                        try await set.addAction(HMCharacteristicWriteAction(characteristic: characteristic, targetValue: Self.value(of: write)))
+                    }
+                }
+            }
+            stored[scene.name] = scene.signature
+            Self.storedScenes = stored
+            changed += 1
+        }
+        if changed > 0 { GoveeLog.note("Apple Home: \(changed) Szenen geschrieben, jetzt \(stored.count): \(stored.keys.sorted().joined(separator: ", "))") }
+        return stored.keys.sorted()
+    }
+
     // MARK: Zeitplan für die Zentrale
 
     /// Wie es um die Home-Zentrale steht, ohne die kein Zeitplan läuft.
