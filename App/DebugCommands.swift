@@ -7,7 +7,7 @@ import Foundation
 /// Jeder Schritt: `{"bulb": "<Name oder ID>", "delay": 2, "power": true, "brightness": 20, "kelvin": 2700,
 /// "rgb": 16711680, "segments": [0, 1], "segmentBrightness": 0, "capability": {…roh wie bei Govee…}}`.
 /// Mit `segments` gilt `rgb` je Abschnitt, ohne `segments` für die ganze Lampe.
-/// Apple Home: `{"home": "list"}` zählt auf, was dort hängt, `{"home": "links"}` Lumis Verknüpfungen dazu, `{"home": "add", "bulb": "<Name>"}` nimmt eine Lampe
+/// Apple Home: `{"home": "list"}` zählt auf, was dort hängt, `{"home": "links"}` Lumis Verknüpfungen dazu, `{"home": "tv"}` Fernseher und Automationen, `{"home": "add", "bulb": "<Name>"}` nimmt eine Lampe
 /// in Lumi auf, `{"automations": {"leaveOff": true, "arriveHall": true, "tvFilm": true, "tvOff": true, "tv": "<Name>"}}` schaltet
 /// die Automationen wie in den Einstellungen. Eine Birne aus Apple Home bekommt `power`, `brightness`, `kelvin` und `rgb` über HomeKit.
 extension Notification.Name {
@@ -183,6 +183,12 @@ enum DebugCommands {
             }
         case "match":
             await matchHomeLights(index: index, config: &config)
+        case "tv":
+            do {
+                for line in try await AppleHome.shared.televisionReport() { GoveeLog.note("Debug \(index + 1) \(line)") }
+            } catch {
+                GoveeLog.note("Debug \(index + 1) Fernseher: \(error.localizedDescription)")
+            }
         default:
             GoveeLog.note("Debug \(index + 1) Apple Home: „\(action)“ unbekannt")
         }

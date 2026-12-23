@@ -569,16 +569,16 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
                 predicate = between
             case HomeAutomations.tvOffEveningName, HomeAutomations.tvOffNightName, HomeAutomations.tvOffDayName:
                 // Abends Deckenlicht, nachts Nachtlicht, sonst alles aus.
-                let (off, from, to) = switch name {
-                case HomeAutomations.tvOffEveningName: (HomeAutomations.tvOffEveningSteps(config: config), HomeAutomations.eveningStart, HomeAutomations.nightStart)
-                case HomeAutomations.tvOffNightName: (HomeAutomations.tvOffNightSteps(config: config), HomeAutomations.nightStart, HomeAutomations.nightEnd)
-                default: (HomeAutomations.tvOffDaySteps(config: config), HomeAutomations.nightEnd, HomeAutomations.eveningStart)
+                let off = switch name {
+                case HomeAutomations.tvOffEveningName: HomeAutomations.tvOffEveningSteps(config: config)
+                case HomeAutomations.tvOffNightName: HomeAutomations.tvOffNightSteps(config: config)
+                default: HomeAutomations.tvOffDaySteps(config: config)
                 }
-                guard let tv = settings.tv, let off else { continue }
+                guard let tv = settings.tv, let off, let window = HomeAutomations.window(of: name) else { continue }
                 steps = off
                 events = [HMCharacteristicEvent(characteristic: try power(of: tv, in: manager), triggerValue: NSNumber(value: 0))]
-                predicate = Self.window(from: from, to: to)
-                GoveeLog.note("Apple Home: „\(name)“ gilt \(from.hour ?? 0):00 bis \(to.hour ?? 0):00 → \(predicate?.predicateFormat ?? "-")")
+                predicate = Self.predicate(for: window)
+                GoveeLog.note("Apple Home: „\(name)“ gilt \(window.label) → \(predicate?.predicateFormat.replacingOccurrences(of: "\n", with: " ") ?? "-")")
             case HomeAutomations.leaveName:
                 steps = HomeAutomations.leaveSteps(config: config)
                 events = [HMPresenceEvent(presenceEventType: .lastExit, presenceUserType: .homeUsers)]
@@ -623,14 +623,84 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
         return set
     }
 
+    /// Fernseher in Apple Home mit Erreichbarkeit und „Aktiv“-Wert, dazu Lumis Automationen mit letztem Auslösen. Für den
+    /// Testkanal, wenn eine Automation nicht anspringt.
+    func televisionReport() async throws -> [String] {
+        let manager = try await loadedManager(wait: 10)
+        var lines: [String] = []
+        for accessory in manager.homes.flatMap(\.accessories) {
+            for service in accessory.services where service.isTelevision {
+                var value = "-"
+                if let active = service.characteristics.first(where: { $0.characteristicType == HMCharacteristicTypeActive }) {
+                    do {
+                        try await active.readValue()
+                        value = active.value.map { "\($0)" } ?? "nil"
+                    } catch {
+                        value = "Lesen: \(error.localizedDescription)"
+                    }
+                }
+                lines.append("Fernseher „\(accessory.name)“ erreichbar \(accessory.isReachable), Aktiv \(value), Dienst \(service.uniqueIdentifier.uuidString)")
+            }
+        }
+        let clock = DateFormatter(); clock.dateFormat = "dd.MM. HH:mm:ss"
+        for home in manager.homes {
+            let hub = switch home.homeHubState {
+            case .connected: "verbunden"
+            case .disconnected: "getrennt"
+            default: "keine"
+            }
+            lines.append("Zuhause „\(home.name)“: Zentrale \(hub), \(home.triggers.count) Automationen, \(home.actionSets.count) Szenen")
+            for trigger in home.triggers where trigger.name.hasPrefix(HomeAutomations.prefix) {
+                let condition = (trigger as? HMEventTrigger)?.predicate?.predicateFormat.replacingOccurrences(of: "\n", with: " ") ?? "-"
+                lines.append("Automation „\(trigger.name)“ an \(trigger.isEnabled), zuletzt \(trigger.lastFireDate.map(clock.string) ?? "nie"), Bedingung \(condition)")
+            }
+        }
+        return lines
+    }
+
+    /// Die Bedingung zu einem Zeitfenster. Zwei Uhrzeiten gehen auch über Mitternacht, zwei Sonnenstände ebenso; gemischt
+    /// („Sonnenuntergang bis 22 Uhr“) wird daraus „nach dem einen und vor dem anderen“, das gilt nur innerhalb eines Tages.
+    private static func predicate(for window: HomeAutomations.Window) -> NSPredicate {
+        switch (window.start, window.end) {
+        case (.time(let h1, let m1), .time(let h2, let m2)):
+            return self.window(from: DateComponents(hour: h1, minute: m1), to: DateComponents(hour: h2, minute: m2))
+        case (.sunset, .sunrise), (.sunrise, .sunset):
+            return HMEventTrigger.predicate(forEvaluatingTriggerOccurringBetweenSignificantEvent: significant(window.start), secondSignificantEvent: significant(window.end))
+        default:
+            return NSCompoundPredicate(andPredicateWithSubpredicates: [after(window.start), before(window.end)])
+        }
+    }
+
+    private static func significant(_ bound: HomeAutomations.Bound) -> HMSignificantTimeEvent {
+        HMSignificantTimeEvent(significantEvent: bound == .sunrise ? .sunrise : .sunset, offset: nil)
+    }
+
+    private static func after(_ bound: HomeAutomations.Bound) -> NSPredicate {
+        if case .time(let hour, let minute) = bound { return HMEventTrigger.predicateForEvaluatingTrigger(occurringAfter: DateComponents(hour: hour, minute: minute)) }
+        return classPredicate("predicateForEvaluatingTriggerOccurringAfterSignificantEvent:", significant(bound))
+            ?? HMEventTrigger.predicateForEvaluatingTrigger(occurringAfter: (bound == .sunrise ? HMSignificantEvent.sunrise : HMSignificantEvent.sunset).rawValue, applyingOffset: nil)
+    }
+
+    private static func before(_ bound: HomeAutomations.Bound) -> NSPredicate {
+        if case .time(let hour, let minute) = bound { return HMEventTrigger.predicateForEvaluatingTrigger(occurringBefore: DateComponents(hour: hour, minute: minute)) }
+        return classPredicate("predicateForEvaluatingTriggerOccurringBeforeSignificantEvent:", significant(bound))
+            ?? HMEventTrigger.predicateForEvaluatingTrigger(occurringBefore: (bound == .sunrise ? HMSignificantEvent.sunrise : HMSignificantEvent.sunset).rawValue, applyingOffset: nil)
+    }
+
+    /// Eine Bedingung über die Objective-C-Laufzeit, für HomeKit-Methoden ohne verlässlichen Swift-Namen.
+    private static func classPredicate(_ selectorName: String, _ first: AnyObject, _ second: AnyObject? = nil) -> NSPredicate? {
+        let selector = NSSelectorFromString(selectorName)
+        guard HMEventTrigger.responds(to: selector) else { return nil }
+        let result = second.map { (HMEventTrigger.self as AnyObject).perform(selector, with: first, with: $0) }
+            ?? (HMEventTrigger.self as AnyObject).perform(selector, with: first)
+        return result?.takeUnretainedValue() as? NSPredicate
+    }
+
     /// Zeitfenster für einen Auslöser, auch über Mitternacht hinweg, wie es die Home-App selbst anlegt. Die HomeKit-Methode
     /// dafür hat keinen verlässlichen Swift-Namen, deshalb über die Objective-C-Laufzeit; zur Not bleibt ein Fenster
     /// innerhalb eines Tages aus „nach“ und „vor“.
     private static func window(from start: DateComponents, to end: DateComponents) -> NSPredicate {
-        let selector = NSSelectorFromString("predicateForEvaluatingTriggerOccurringBetweenDateWithComponents:secondDateWithComponents:")
-        if HMEventTrigger.responds(to: selector),
-           let predicate = (HMEventTrigger.self as AnyObject).perform(selector, with: start as NSDateComponents, with: end as NSDateComponents)?
-               .takeUnretainedValue() as? NSPredicate {
+        if let predicate = classPredicate("predicateForEvaluatingTriggerOccurringBetweenDateWithComponents:secondDateWithComponents:", start as NSDateComponents, end as NSDateComponents) {
             return predicate
         }
         return NSCompoundPredicate(andPredicateWithSubpredicates: [

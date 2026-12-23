@@ -280,7 +280,10 @@ struct HomeAutomationsTests {
         #expect(HomeAutomations.signature(of: HomeAutomations.tvName, settings: settings, config: config) == nil, "Filmabend bleibt aus")
         settings.tvOff = false
         #expect(HomeAutomations.signature(of: HomeAutomations.tvOffDayName, settings: settings, config: config) == nil)
-        #expect(HomeAutomations.eveningStart.hour == 18 && HomeAutomations.nightStart.hour == 22 && HomeAutomations.nightEnd.hour == 6)
+        #expect(HomeAutomations.window(of: HomeAutomations.tvOffEveningName)?.label == "Sonnenuntergang bis 22:00")
+        #expect(HomeAutomations.window(of: HomeAutomations.tvOffNightName)?.label == "22:00 bis 06:00")
+        #expect(HomeAutomations.window(of: HomeAutomations.tvOffDayName)?.label == "06:00 bis Sonnenuntergang")
+        #expect(HomeAutomations.window(of: HomeAutomations.tvName) == nil)
         #expect(HomeAutomations.signature(of: HomeAutomations.tvOffEveningName, settings: settings, config: config) == nil, "Aus heißt aus")
     }
 

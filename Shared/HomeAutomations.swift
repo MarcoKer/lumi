@@ -12,8 +12,8 @@ enum HomeAutomations {
         var tvFilm = false
         /// Der Fernseher in Apple Home.
         var tv: HomeKitLink?
-        /// Wenn der Fernseher ausgeht: von 18 bis 22 Uhr geht die Deckenlampe im Wohnbereich normal an, ab 22 Uhr glimmen
-        /// Deckenlampe und Flur, der Rest dort geht aus; sonst geht alles dort aus.
+        /// Wenn der Fernseher ausgeht: von Sonnenuntergang bis 22 Uhr geht die Deckenlampe im Wohnbereich normal an, ab
+        /// 22 Uhr glimmen Deckenlampe und Flur, der Rest dort geht aus; tagsüber geht alles dort aus.
         var tvOff = false
         /// Alles aus, wenn die letzte Person das Zuhause verlässt.
         var leaveOff = false
@@ -72,11 +72,43 @@ enum HomeAutomations {
         return steps.isEmpty ? nil : steps
     }
 
-    /// „Fernseher aus“ in drei Stufen: von 18 bis 22 Uhr Deckenlicht, von 22 bis 6 Uhr Nachtlicht, sonst alles aus. Feste
-    /// Uhrzeiten, weil Apple Home eine Spanne von einer Uhrzeit bis zum Sonnenaufgang nicht über Mitternacht hinweg versteht.
-    static let eveningStart = DateComponents(hour: 18, minute: 0)
-    static let nightStart = DateComponents(hour: 22, minute: 0)
-    static let nightEnd = DateComponents(hour: 6, minute: 0)
+    /// Eine Grenze eines Zeitfensters: eine Uhrzeit oder ein Sonnenstand.
+    enum Bound: Hashable, Sendable {
+        case time(hour: Int, minute: Int)
+        case sunset, sunrise
+
+        var label: String {
+            switch self {
+            case .time(let hour, let minute): String(format: "%02d:%02d", hour, minute)
+            case .sunset: "Sonnenuntergang"
+            case .sunrise: "Sonnenaufgang"
+            }
+        }
+    }
+
+    /// Wann eine Automation gilt.
+    struct Window: Hashable, Sendable {
+        var start: Bound
+        var end: Bound
+        var label: String { "\(start.label) bis \(end.label)" }
+    }
+
+    /// „Fernseher aus“ in drei Stufen: von Sonnenuntergang bis 22 Uhr Deckenlicht, von 22 bis 6 Uhr Nachtlicht, von 6 Uhr
+    /// bis Sonnenuntergang alles aus. Die Nacht endet zu einer festen Uhrzeit, weil Apple Home eine Spanne von einer Uhrzeit
+    /// bis zum Sonnenaufgang nicht über Mitternacht hinweg versteht.
+    static let eveningWindow = Window(start: .sunset, end: .time(hour: 22, minute: 0))
+    static let nightWindow = Window(start: .time(hour: 22, minute: 0), end: .time(hour: 6, minute: 0))
+    static let dayWindow = Window(start: .time(hour: 6, minute: 0), end: .sunset)
+
+    /// Das Zeitfenster einer „Fernseher aus“-Automation.
+    static func window(of name: String) -> Window? {
+        switch name {
+        case tvOffEveningName: eveningWindow
+        case tvOffNightName: nightWindow
+        case tvOffDayName: dayWindow
+        default: nil
+        }
+    }
 
     /// Fernseher aus am Abend: Die Deckenlampe im Wohnbereich geht normal an, mit Lumis Alltagswerten, alles andere dort,
     /// im Essbereich und im Flur geht aus.
@@ -113,7 +145,7 @@ enum HomeAutomations {
         return steps.isEmpty ? nil : steps
     }
 
-    /// Fernseher aus am Tag: Wohnbereich, Essbereiche und Flur gehen aus.
+    /// Fernseher aus am Tag, bis zum Sonnenuntergang: Wohnbereich, Essbereiche und Flur gehen aus.
     static func tvOffDaySteps(config: HomeConfig) -> [HomeScenes.Step]? {
         guard let (living, around) = tvRooms(config: config) else { return nil }
         let steps = ([living] + around).flatMap { config.lights(for: .room($0.id)) }.filter(\.usesHomeKit)
@@ -169,7 +201,8 @@ enum HomeAutomations {
             default: tvOffDaySteps(config: config)
             }
             guard wanted, let tv = settings.tv, let steps else { return nil }
-            return "\(tv.service)|\(tv.name)|" + steps.map { "\($0.bulb.id)=\($0.commands)" }.joined(separator: ";")
+            return [tv.service, tv.name, window(of: name)?.label, steps.map { "\($0.bulb.id)=\($0.commands)" }.joined(separator: ";")]
+                .compactMap { $0 }.joined(separator: "|")
         case leaveName:
             guard settings.leaveOff else { return nil }
             let steps = leaveSteps(config: config)

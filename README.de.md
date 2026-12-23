@@ -81,9 +81,9 @@ der Stehlampen gibt es in Home-Szenen nicht. Nur auf einem der beiden iPhones ei
 **Automationen in Apple Home:** Einstellungen > „Automationen in Apple Home“ hinterlegt bei der Home-Zentrale, was ohne iPhone
 laufen soll: „Filmabend, wenn der Fernseher angeht“ (Fernseher aus Apple Home wählen; gilt zwischen Sonnenuntergang und
 Sonnenaufgang, stellt Filmabend im Wohnzimmer ein und schaltet Essbereich und Flur aus, weil Wohn- und Esszimmer oft ein Raum sind;
-Schlafzimmer und Büro bleiben unberührt), „Nachtlicht, wenn der Fernseher ausgeht“ (18 bis 22 Uhr geht nur die Deckenlampe
-im Wohnzimmer mit Alltagswerten an, ab 22 Uhr glimmen Deckenlampe und Flur warm mit 15 Prozent, der Rest dort geht aus, zu
-allen anderen Zeiten geht alles dort aus), „Alles aus, wenn alle gehen“ (Lampen aus Apple Home; Steckdosen
+Schlafzimmer und Büro bleiben unberührt), „Nachtlicht, wenn der Fernseher ausgeht“ (von Sonnenuntergang bis 22 Uhr geht nur die
+Deckenlampe im Wohnzimmer mit Alltagswerten an, ab 22 Uhr glimmen Deckenlampe und Flur warm mit 15 Prozent, der Rest dort
+geht aus, tagsüber geht alles dort aus), „Alles aus, wenn alle gehen“ (Lampen aus Apple Home; Steckdosen
 nur, wenn sie mit dem Raum schalten) und „Flur an, wenn jemand im Dunkeln kommt“ (warmes Licht mit 60 Prozent im Raum „Flur“).
 Weggehen und Ankommen brauchen die Standortfreigabe aller Bewohner in der Home-App. In der Home-App stehen sie unter Automationen
 als „Lumi Automation: …“. Die Kaffeemaschine vor dem Wecker ist die „Steckdose zum Wecken“ weiter unten.

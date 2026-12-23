@@ -36,7 +36,7 @@ struct HomeAutomationsSection: View {
                     if HomeAutomations.tvSteps(config: config) == nil {
                         Text("Dafür braucht es einen Wohnbereich mit Lampen aus Apple Home.").font(.footnote).foregroundStyle(.orange)
                     } else {
-                        Text("Angehen: Filmabend im Wohnbereich, Essbereich und Flur gehen aus. Ausgehen: 18 bis 22 Uhr nur die Deckenlampe normal an, ab 22 Uhr Deckenlampe und Flur gedimmt, sonst alles aus.")
+                        Text("Angehen: Filmabend im Wohnbereich, Essbereich und Flur gehen aus. Ausgehen: von Sonnenuntergang bis 22 Uhr nur die Deckenlampe normal an, ab 22 Uhr Deckenlampe und Flur gedimmt, tagsüber alles aus.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
