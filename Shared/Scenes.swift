@@ -87,12 +87,15 @@ enum PresetScene: String, CaseIterable, Codable, Hashable, Sendable {
     }
 
     /// Räume, in denen diese Stimmung bei „Alle Lampen“ überhaupt leuchtet: Film nur im Wohnbereich, Essen nur im
-    /// Essbereich. Alles andere geht aus, denn niemand ist dort. `nil`: überall.
+    /// Essbereich (ohne Essbereich im Wohnbereich, dort steht dann der Tisch). Alles andere geht aus, denn niemand ist
+    /// dort. `nil`: überall.
     func stage(in config: HomeConfig) -> [Room]? {
-        let rooms: [Room]
+        var rooms: [Room]
         switch self {
         case .film: rooms = config.rooms.filter(config.isLivingRoom)
-        case .dinner: rooms = config.rooms.filter(config.isDiningRoom)
+        case .dinner:
+            rooms = config.rooms.filter(config.isDiningRoom)
+            if rooms.isEmpty { rooms = config.rooms.filter(config.isLivingRoom) }
         default: return nil
         }
         return rooms.isEmpty ? nil : rooms

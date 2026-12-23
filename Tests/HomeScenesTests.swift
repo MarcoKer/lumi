@@ -156,6 +156,17 @@ struct OpenRoomTests {
         #expect(SceneMood(.preset(.dinner), config: config) == .custom(symbol: "fork.knife"))
     }
 
+    @Test func dinnerWithoutDiningRoomHappensInTheLivingRoom() {
+        var config = DemoBackend.config()
+        config.rooms.removeAll { $0.name == "Küche" }
+        let features = HomeKitLight.Features(hasBrightness: true, hasColor: true, mired: 153...370)
+        config.link(goveeID: "demo-4", to: HomeKitLight.bulb(id: "hk", name: "Stehlampe", features: features))
+        config.link(goveeID: "demo-5", to: HomeKitLight.bulb(id: "hk2", name: "Nachttisch", features: features))
+        let names = HomeScenes.wanted(config: config).map(\.name)
+        #expect(names.contains("Wohnzimmer Essenszeit") && !names.contains("Schlafzimmer Essenszeit"))
+        #expect(PresetScene.dinner.stage(in: config)?.map(\.name) == ["Wohnzimmer"])
+    }
+
     @Test func dinnerIsUnderstood() {
         let (config, _, _, _) = home()
         let parser = CommandParser(config: config)

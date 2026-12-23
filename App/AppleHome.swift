@@ -120,11 +120,19 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
         return HomeKitLight.bulb(id: id, name: found.name, features: found.features, model: found.accessory.model)
     }
 
-    /// Lässt die Lampe kurz blinken, damit man sie im Raum findet, so wie die Home-App es tut.
+    /// Lässt die Lampe kurz blinken, damit man sie im Raum findet: kurz umschalten und wieder zurück. Apples eigenes
+    /// „Identifizieren“ ist Drittanbieter-Apps bei Matter-Lampen nicht erlaubt (Fehler 80) oder tut sichtbar nichts.
     func identify(_ bulb: Bulb) async throws {
         let found = try await find(bulb, wait: 4)
+        guard let power = found.characteristic(HMCharacteristicTypePowerState) else {
+            throw LightError.homeKit("„\(bulb.name)“ lässt sich in Apple Home nicht schalten.")
+        }
         do {
-            try await found.accessory.identify()
+            try await power.readValue()
+            let wasOn = (power.value as? NSNumber)?.boolValue ?? false
+            try await power.writeValue(NSNumber(value: !wasOn))
+            try await Task.sleep(for: .seconds(1.5))
+            try await power.writeValue(NSNumber(value: wasOn))
         } catch {
             note(error, bulb)
             throw LightError.homeKit("„\(bulb.name)“ hat nicht reagiert. Prüfe in der Home-App, ob die Lampe erreichbar ist.")
@@ -419,11 +427,15 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
         }
         var stored = Self.storedScenes
         let wanted = Set(scenes.map(\.name))
+        GoveeLog.note("Apple Home: Szenen abgleichen, gewollt \(wanted.count), bekannt \(stored.count), in Home \(home.actionSets.count)")
+        var removed = 0
         for name in stored.keys where !wanted.contains(name) {
             if let set = home.actionSets.first(where: { $0.name == name }) { try await home.removeActionSet(set) }
             stored[name] = nil
             Self.storedScenes = stored
+            removed += 1
         }
+        if removed > 0 { GoveeLog.note("Apple Home: \(removed) Szenen entfernt") }
         let all = try await services(wait: 4)
         var changed = 0
         for scene in scenes {

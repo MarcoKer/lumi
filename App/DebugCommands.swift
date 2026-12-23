@@ -122,12 +122,100 @@ enum DebugCommands {
             } catch {
                 GoveeLog.note("Debug \(index + 1) Apple Home: \(error.localizedDescription)")
             }
+        case "match":
+            await matchHomeLights(index: index, config: &config)
         default:
             GoveeLog.note("Debug \(index + 1) Apple Home: „\(action)“ unbekannt")
         }
     }
 
+    /// Ordnet Lampen aus Apple Home ihren Govee-Birnen zu: Kandidaten sind unverknüpfte Govee-Birnen desselben Modells.
+    /// Gibt es mehrere, wird die Home-Lampe kurz umgeschaltet, und die Govee-Birne, deren Zustand mitgeht, ist dieselbe.
+    /// Danach ist alles wieder wie vorher. Flur-Birnen ohne Govee-Zwilling werden als reine Home-Lampen aufgenommen.
+    private static func matchHomeLights(index: Int, config: inout HomeConfig) async {
+        let devices: [AppleHome.Device]
+        let controller: LightController
+        do {
+            devices = try await AppleHome.shared.devices(lights: true)
+            controller = try LightController.current()
+        } catch {
+            return GoveeLog.note("Debug \(index + 1) Zuordnung: \(error.localizedDescription)")
+        }
+        var lines: [String] = []
+        for device in devices {
+            let light = device.bulb
+            let place = "„\(light.name)“ (\(device.roomName ?? "ohne Raum"), \(device.model ?? "?"))"
+            if let linked = config.linked(to: light) {
+                lines.append("\(place) → „\(linked.name)“ (war schon verknüpft)")
+                continue
+            }
+            let model = device.model ?? ""
+            let candidates = config.goveeOnlyBulbs.filter { $0.sku.caseInsensitiveCompare(model) == .orderedSame }
+            func roomName(of bulb: Bulb) -> String? { config.lamps.first { $0.bulbIDs.contains(bulb.id) }.flatMap { config.room($0.roomID)?.name } }
+            if candidates.isEmpty {
+                if config.homeKitLights.contains(where: { $0.homeKitID == light.homeKitID }) {
+                    lines.append("\(place) → schon als eigene Lampe in Lumi")
+                } else if model.caseInsensitiveCompare("H14C0") == .orderedSame {
+                    let hall = config.rooms.first { room in ["flur", "eingang", "diele"].contains { room.name.lowercased().contains($0) } }
+                    config.add(light: light, to: hall?.id)
+                    lines.append("\(place) → keine Govee-Birne, als eigene Lampe in „\(hall?.name ?? "ohne Raum")“ aufgenommen")
+                } else {
+                    lines.append("\(place) → keine unverknüpfte Govee-Birne dieses Modells")
+                }
+                continue
+            }
+            var match: Bulb?
+            var note = ""
+            if candidates.count == 1 {
+                match = candidates[0]
+                note = "einzige Birne dieses Modells"
+            } else {
+                // Umschalten und schauen, welche Govee-Birne mitgeht.
+                do {
+                    let before = try await controller.refreshStates(of: candidates)
+                    let wasOn = try await AppleHome.shared.state(of: light).isOn ?? false
+                    try await AppleHome.shared.send(.power(!wasOn), to: light)
+                    try await Task.sleep(for: .seconds(6))
+                    let after = try await controller.refreshStates(of: candidates)
+                    try await AppleHome.shared.send(.power(wasOn), to: light)
+                    let changed = candidates.filter { before[$0.id]?.isOn != after[$0.id]?.isOn && after[$0.id]?.isOn == !wasOn }
+                    if changed.count == 1 {
+                        match = changed[0]
+                        note = "Zustand ging mit"
+                    } else if changed.isEmpty {
+                        note = "keine Govee-Birne hat sich geändert, Kandidaten: " + candidates.map(\.name).joined(separator: ", ")
+                    } else {
+                        note = "mehrdeutig, geändert haben sich: " + changed.map(\.name).joined(separator: ", ")
+                    }
+                } catch {
+                    note = "Abgleich nicht möglich: \(error.localizedDescription)"
+                }
+            }
+            if let match {
+                let room = roomName(of: match)
+                let plausible = device.roomName == nil || room == nil || device.roomName == room
+                    || (device.roomName == "Esszimmer" && room == "Wohnzimmer") || (device.roomName == "Eingang" && room == "Flur")
+                config.link(goveeID: match.id, to: light)
+                lines.append("\(place) → „\(match.name)“ (\(room ?? "ohne Raum")) verknüpft, \(note)\(plausible ? "" : ", Raum passt nicht!")")
+            } else {
+                lines.append("\(place) → offen: \(note)")
+            }
+        }
+        HomeStore.shared.save(config)
+        await MainActor.run { NotificationCenter.default.post(name: .lumiSetupChanged, object: nil) }
+        for line in lines { GoveeLog.note("Debug \(index + 1) Zuordnung: \(line)") }
+    }
+
     private static func runHomeKit(_ step: [String: Any], on bulb: Bulb, index: Int) async {
+        if step["identify"] as? Bool == true {
+            let started = Date.now
+            do {
+                try await AppleHome.shared.identify(bulb)
+                GoveeLog.note("Debug \(index + 1) HomeKit Blinken ok nach \(Int(Date.now.timeIntervalSince(started) * 1000)) ms")
+            } catch {
+                GoveeLog.note("Debug \(index + 1) HomeKit Blinken Fehler: \(error.localizedDescription)")
+            }
+        }
         var commands: [BulbCommand] = []
         if let on = step["power"] as? Bool { commands.append(.power(on)) }
         if let value = step["kelvin"] as? Int { commands.append(.kelvin(value)) }

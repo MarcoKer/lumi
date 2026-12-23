@@ -219,8 +219,12 @@ final class AppModel {
         let syncsScenes = exportsHomeScenes || AppleHome.hasStoredScenes
         let syncsAutomations = homeAutomations.isAnyOn || AppleHome.hasStoredAutomations
         guard syncsScenes || syncsAutomations else { return }
-        homeScenesTask?.cancel()
+        // Zwei Abgleiche zugleich legen dieselben Szenen doppelt an („Objekt ist bereits vorhanden“), also nacheinander:
+        // Der vorige darf noch zu Ende schreiben, nur sein Warten wird abgebrochen.
+        let previous = homeScenesTask
+        previous?.cancel()
         homeScenesTask = Task { [weak self] in
+            await previous?.value
             if !now { try? await Task.sleep(for: .seconds(1.5)) }
             guard !Task.isCancelled, let self else { return }
             if syncsScenes {
