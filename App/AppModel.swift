@@ -98,6 +98,7 @@ final class AppModel {
     /// Übernimmt eine Einrichtung, die am Modell vorbei in den Speicher geschrieben wurde, und schreibt sie weiter.
     private func reloadSetupFromStore() {
         exportsHomeScenes = UserDefaults.standard.bool(forKey: "exportsHomeScenes")
+        homeAutomations = HomeAutomations.Settings.load()
         let fresh = store.loadConfig()
         if fresh != config {
             update { $0 = fresh }

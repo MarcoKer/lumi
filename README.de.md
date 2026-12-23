@@ -69,7 +69,7 @@ zeigt Lumi das binnen Sekunden, solange die App offen ist.
 **Szenen in Apple Home:** Einstellungen > „Stimmungen als Szenen in Apple Home“ legt für jeden Raum mit Lampen aus Apple Home die
 Szenen „<Raum> Alltag“, „… Gemütlich“, „… Filmabend“, „… Romantisch“ und „… Nachtlicht“ sowie eure eigenen Stimmungen in der
 Home-App an, mit denselben Werten je Lampe wie in Lumi, und hält sie aktuell. Siri versteht sie dann ohne „Lumi“ im Satz
-(„Hey Siri, Wohnzimmer Filmabend“), und Home-Automationen können sie schalten, etwa „Wenn der Fernseher angeht, nach
+(„Hey Siri, Wohnzimmer Filmabend“; jede Stimmung gibt es auch ohne Raum fürs ganze Zuhause, „Hey Siri, Essenszeit“), und Home-Automationen können sie schalten, etwa „Wenn der Fernseher angeht, nach
 Sonnenuntergang: Wohnzimmer Filmabend“. Eine gleichnamige Szene in der Home-App übernimmt Lumi. Govee-Effekte und die Abschnitte
 der Stehlampen gibt es in Home-Szenen nicht. Nur auf einem der beiden iPhones einschalten, sonst legen beide dieselben Szenen an.
 

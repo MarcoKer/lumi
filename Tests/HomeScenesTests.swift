@@ -20,8 +20,12 @@ struct HomeScenesTests {
     @Test func roomsWithAppleHomeLampsGetScenes() throws {
         let config = home()
         let scenes = HomeScenes.wanted(config: config)
-        #expect(scenes.map(\.name) == ["Wohnzimmer Alltag", "Wohnzimmer Gemütlich", "Wohnzimmer Filmabend", "Wohnzimmer Romantisch", "Wohnzimmer Nachtlicht"],
-                "Nur das Wohnzimmer hat Lampen aus Apple Home")
+        #expect(scenes.map(\.name) == ["Wohnzimmer Alltag", "Wohnzimmer Gemütlich", "Wohnzimmer Filmabend", "Wohnzimmer Romantisch", "Wohnzimmer Nachtlicht",
+                                       "Alltag", "Gemütlich", "Filmabend", "Essenszeit", "Romantisch", "Nachtlicht"],
+                "Nur das Wohnzimmer hat Lampen aus Apple Home; jede Stimmung einmal ohne Raum fürs ganze Zuhause")
+        let dinnerEverywhere = try #require(scenes.first { $0.name == "Essenszeit" })
+        #expect(dinnerEverywhere.steps.first { $0.bulb.id == "demo-1" }?.commands == [.power(false)],
+                "Ohne Essbereich deckt „Essenszeit“ im Wohnzimmer den Tisch, die Decke bleibt aus")
         let film = try #require(scenes.first { $0.name == "Wohnzimmer Filmabend" })
         #expect(Set(film.steps.map(\.bulb.id)) == ["demo-1", "homekit:hk-2"], "Nur Birnen, die Apple Home kennt")
         let ceiling = try #require(film.steps.first { $0.bulb.id == "demo-1" })
@@ -38,11 +42,11 @@ struct HomeScenesTests {
         #expect(after.steps.first { $0.bulb.id == "demo-1" }?.commands == [.power(true), .kelvin(3000), .brightness(10)] && after.signature != before.signature)
 
         config.scenes = [
-            CustomScene(name: " Essenszeit ", bulbs: ["homekit:hk-2": BulbState(isOn: true, brightness: 40, rgb: 0xFF8800), "demo-1": BulbState(isOn: false)]),
+            CustomScene(name: " Festessen ", bulbs: ["homekit:hk-2": BulbState(isOn: true, brightness: 40, rgb: 0xFF8800), "demo-1": BulbState(isOn: false)]),
             CustomScene(name: "Nur Küche", bulbs: ["demo-7": BulbState(isOn: true, brightness: 50)]),
         ]
         let scenes = HomeScenes.wanted(config: config)
-        let dinner = try #require(scenes.first { $0.name == "Essenszeit" })
+        let dinner = try #require(scenes.first { $0.name == "Festessen" })
         #expect(dinner.steps.count == 2 && dinner.steps.first { $0.bulb.id == "homekit:hk-2" }?.commands == [.power(true), .rgb(0xFF8800), .brightness(40)])
         #expect(!scenes.contains { $0.name == "Nur Küche" }, "Eine eigene Szene ohne Lampe aus Apple Home entfällt")
     }
@@ -54,7 +58,7 @@ struct HomeScenesTests {
         #expect(HomeScenes.wanted(config: config).isEmpty, "Steckdosen ergeben keine Lichtszene")
         config.add(light: HomeKitLight.bulb(id: "hk", name: "Flur", features: color), to: nil)
         #expect(HomeScenes.wanted(config: config).isEmpty, "Ohne Raum kein Siri-Satz")
-        #expect(HomeScenes.wanted(config: home(), presets: [.film]).map(\.name) == ["Wohnzimmer Filmabend"])
+        #expect(HomeScenes.wanted(config: home(), presets: [.film]).map(\.name) == ["Wohnzimmer Filmabend", "Filmabend"])
     }
 }
 

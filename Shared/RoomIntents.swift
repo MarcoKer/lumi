@@ -66,7 +66,17 @@ struct SetRoomPowerIntent: AppIntent {
     func perform() async throws -> some IntentResult {
         guard let target = LightTarget(id: targetID) else { throw LightError.nothingFound }
         defer { WidgetCenter.shared.reloadAllTimelines() }
-        try await LightController.current().run(turnOn ? .on : .off, on: target)
+        let controller = try LightController.current()
+        // Die Kachel kann veraltet sein, etwa nach „Hey Siri, alle Lichter aus“, denn Apple Home sagt dem Widget nichts.
+        // Also erst den echten Stand holen: Ist der Raum schon so, wie der Tipp ihn haben will, zeigt das Widget nur die
+        // Wahrheit, statt das Gegenteil zu schalten.
+        let store = HomeStore.shared, config = store.loadConfig()
+        let lamps = config.lamps(for: target)
+        if let states = try? await controller.refreshStates(of: lamps.flatMap(config.bulbs(of:))),
+           LightSummary(lamps: lamps, states: states).isOn == turnOn {
+            return .result()
+        }
+        try await controller.run(turnOn ? .on : .off, on: target)
         return .result()
     }
 }
