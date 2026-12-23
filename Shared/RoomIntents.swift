@@ -70,9 +70,10 @@ struct SetRoomPowerIntent: AppIntent {
         // Die Kachel kann veraltet sein, etwa nach „Hey Siri, alle Lichter aus“, denn Apple Home sagt dem Widget nichts.
         // Also erst den echten Stand holen: Ist der Raum schon so, wie der Tipp ihn haben will, zeigt das Widget nur die
         // Wahrheit, statt das Gegenteil zu schalten.
+        // Dabei gleich alle Lampen abfragen, damit nach dem Tipp jede Kachel stimmt, nicht nur die angetippte.
         let store = HomeStore.shared, config = store.loadConfig()
         let lamps = config.lamps(for: target)
-        if let states = try? await controller.refreshStates(of: lamps.flatMap(config.bulbs(of:))),
+        if let states = try? await controller.refreshStates(of: config.bulbs),
            LightSummary(lamps: lamps, states: states).isOn == turnOn {
             return .result()
         }
