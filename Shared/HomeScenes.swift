@@ -58,7 +58,7 @@ enum HomeScenes {
         return scenes
     }
 
-    private static func steps(of plan: LightPlan) -> [Step] {
+    static func steps(of plan: LightPlan) -> [Step] {
         plan.steps.filter { $0.bulb.usesHomeKit && !$0.bulb.isPlug }.compactMap { step in
             let commands = step.commands.filter(HomeKitLight.handles)
             return commands.isEmpty ? nil : Step(bulb: step.bulb, commands: commands)

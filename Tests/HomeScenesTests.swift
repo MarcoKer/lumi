@@ -202,7 +202,9 @@ struct HomeAutomationsTests {
 
     @Test func automationsKnowTheirRoomsAndLamps() throws {
         let config = home()
-        #expect(HomeAutomations.filmSceneName(config: config) == "Wohnzimmer Filmabend")
+        #expect(HomeAutomations.livingRoom(config: config)?.name == "Wohnzimmer")
+        let tv = try #require(HomeAutomations.tvSteps(config: config))
+        #expect(tv.map(\.bulb.id) == ["demo-4", "homekit:hk-hall"] && tv[0].commands.contains(.power(true)) && tv[1].commands == [.power(false)], "Filmabend im Wohnzimmer, der Flur geht aus")
         #expect(HomeAutomations.hallRoom(config: config)?.name == "Flur")
         let hall = try #require(HomeAutomations.hallSteps(config: config))
         #expect(hall.map(\.bulb.id) == ["homekit:hk-hall"] && hall[0].commands == [.power(true), .kelvin(2703), .brightness(60)], "Warmweiß im Bereich der Lampe")
@@ -217,14 +219,34 @@ struct HomeAutomationsTests {
         settings.tvFilm = true
         #expect(HomeAutomations.signature(of: HomeAutomations.tvName, settings: settings, config: config) == nil, "Ohne Fernseher keine Automation")
         settings.tv = HomeKitLink(service: "tv", name: "Fernseher")
-        #expect(HomeAutomations.signature(of: HomeAutomations.tvName, settings: settings, config: config) == "tv|Fernseher|Wohnzimmer Filmabend")
+        #expect(HomeAutomations.signature(of: HomeAutomations.tvName, settings: settings, config: config)?.hasPrefix("tv|Fernseher|demo-4=") == true)
         #expect(HomeAutomations.signature(of: HomeAutomations.leaveName, settings: settings, config: config) != nil)
         #expect(HomeAutomations.signature(of: HomeAutomations.arriveName, settings: settings, config: config) != nil)
 
         var plain = DemoBackend.config()
         plain.add(light: HomeKitLight.bulb(id: "x", name: "Lampe", features: color), to: plain.rooms[1].id)
-        #expect(HomeAutomations.filmSceneName(config: plain) == nil && HomeAutomations.hallSteps(config: plain) == nil, "Kein Wohnbereich mit Apple Home, kein Flur")
+        #expect(HomeAutomations.tvSteps(config: plain) == nil && HomeAutomations.hallSteps(config: plain) == nil, "Kein Wohnbereich mit Apple Home, kein Flur")
         #expect(HomeAutomations.signature(of: HomeAutomations.arriveName, settings: settings, config: plain) == nil)
+    }
+
+    /// Wohn- und Esszimmer sind oft ein Raum: Beim Film gehen das Licht über dem Tisch und der Flur aus, Schlafzimmer und
+    /// Büro bleiben unberührt.
+    @Test func tvFilmTurnsOffDiningRoomAndHallOnly() throws {
+        var config = home()
+        let dining = Room(name: "Esszimmer", symbol: "fork.knife")
+        let office = Room(name: "Büro", symbol: "desktopcomputer")
+        config.rooms.append(contentsOf: [dining, office])
+        config.add(light: HomeKitLight.bulb(id: "hk-table", name: "Esstisch", features: color), to: dining.id)
+        config.add(light: HomeKitLight.bulb(id: "hk-table-2", name: "Esstisch 2", features: color), to: dining.id)
+        config.add(light: HomeKitLight.bulb(id: "hk-desk", name: "Schreibtisch", features: color), to: office.id)
+        let steps = try #require(HomeAutomations.tvSteps(config: config))
+        #expect(Set(steps.map(\.bulb.id)) == ["demo-4", "homekit:hk-hall", "homekit:hk-table", "homekit:hk-table-2"], "Büro bleibt, wie es ist")
+        #expect(steps.filter { $0.bulb.id != "demo-4" }.allSatisfy { $0.commands == [.power(false)] }, "Essbereich und Flur aus, mehr nicht")
+        var settings = HomeAutomations.Settings()
+        settings.tvFilm = true
+        settings.tv = HomeKitLink(service: "tv", name: "Fernseher")
+        let before = HomeAutomations.signature(of: HomeAutomations.tvName, settings: settings, config: home())
+        #expect(HomeAutomations.signature(of: HomeAutomations.tvName, settings: settings, config: config) != before, "Ein neuer Essbereich schreibt die Automation neu")
     }
 
     @Test func settingsSurviveARestart() throws {

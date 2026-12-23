@@ -32,10 +32,10 @@ struct HomeAutomationsSection: View {
                     } else if televisions?.isEmpty == true {
                         Text("Kein Fernseher in Apple Home. Füge ihn zuerst in der Home-App hinzu.").font(.footnote).foregroundStyle(.secondary)
                     }
-                    if HomeAutomations.filmSceneName(config: config) == nil {
+                    if HomeAutomations.tvSteps(config: config) == nil {
                         Text("Dafür braucht es einen Wohnbereich mit Lampen aus Apple Home.").font(.footnote).foregroundStyle(.orange)
-                    } else if !model.exportsHomeScenes {
-                        Text("Dafür müssen die Stimmungen als Szenen in Apple Home stehen, siehe oben.").font(.footnote).foregroundStyle(.orange)
+                    } else {
+                        Text("Filmabend im Wohnbereich, Essbereich und Flur gehen aus.").font(.footnote).foregroundStyle(.secondary)
                     }
                 }
                 Toggle("Alles aus, wenn alle gehen", isOn: binding(\.leaveOff))

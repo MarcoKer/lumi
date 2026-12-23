@@ -415,6 +415,29 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
     /// Ob von Lumi noch Szenen in Apple Home liegen, die weg müssen, wenn der Export aus ist.
     static var hasStoredScenes: Bool { !storedScenes.isEmpty }
 
+    /// Vergisst, was schon geschrieben wurde: Der nächste Abgleich schreibt jede Szene und Automation neu, an Ort und
+    /// Stelle, die Namen bleiben. Für den Testkanal, wenn Home-Lampen neu verknüpft wurden.
+    static func forgetWritten() {
+        storedScenes = [:]
+        storedAutomations = [:]
+    }
+
+    /// Bei vielen Schreibvorgängen hintereinander lehnt HomeKit zwischendurch welche ab („Request not handled“); nach einer
+    /// kurzen Pause klappt es meist. Dreimal versuchen, dann mit Namen aufgeben.
+    private func retrying<T>(_ what: String, _ body: () async throws -> T) async throws -> T {
+        var attempt = 1
+        while true {
+            do {
+                return try await body()
+            } catch {
+                guard attempt < 3 else { throw LightError.homeKit("\(what): \(error.localizedDescription)") }
+                GoveeLog.note("Apple Home: \(what): \(error.localizedDescription), Versuch \(attempt + 1)")
+                try? await Task.sleep(for: .seconds(2 * attempt))
+                attempt += 1
+            }
+        }
+    }
+
     /// Bringt die Szenen in Apple Home auf den Stand von Lumis Stimmungen. Eine Szene gleichen Namens, auch eine von Hand
     /// angelegte, übernimmt Lumi und füllt sie neu. Was nicht mehr gewollt ist und von Lumi stammt, verschwindet.
     /// Unveränderte Szenen werden nicht noch einmal geschrieben.
@@ -441,19 +464,22 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
         for scene in scenes {
             let existing = home.actionSets.first { $0.name == scene.name }
             if stored[scene.name] == scene.signature, existing != nil { continue }
-            let set: HMActionSet
-            if let existing {
-                set = existing
-                for action in existing.actions { try await existing.removeAction(action) }
-            } else {
-                set = try await home.addActionSet(named: scene.name)
-            }
-            for step in scene.steps {
-                guard let found = Self.match(step.bulb, in: all) else { continue }
-                for command in step.commands {
-                    for write in HomeKitLight.writes(for: command, features: found.features) {
-                        guard let characteristic = found.characteristic(Self.characteristicType(of: write)) else { continue }
-                        try await set.addAction(HMCharacteristicWriteAction(characteristic: characteristic, targetValue: Self.value(of: write)))
+            try await retrying("Szene „\(scene.name)“") {
+                // Beim zweiten Versuch ist die Szene vielleicht schon halb da: dann wird sie geleert und neu gefüllt.
+                let set: HMActionSet
+                if let existing = home.actionSets.first(where: { $0.name == scene.name }) {
+                    set = existing
+                    for action in existing.actions { try await existing.removeAction(action) }
+                } else {
+                    set = try await home.addActionSet(named: scene.name)
+                }
+                for step in scene.steps {
+                    guard let found = Self.match(step.bulb, in: all) else { continue }
+                    for command in step.commands {
+                        for write in HomeKitLight.writes(for: command, features: found.features) {
+                            guard let characteristic = found.characteristic(Self.characteristicType(of: write)) else { continue }
+                            try await set.addAction(HMCharacteristicWriteAction(characteristic: characteristic, targetValue: Self.value(of: write)))
+                        }
                     }
                 }
             }
@@ -463,6 +489,22 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
         }
         if changed > 0 { GoveeLog.note("Apple Home: \(changed) Szenen geschrieben, jetzt \(stored.count): \(stored.keys.sorted().joined(separator: ", "))") }
         return stored.keys.sorted()
+    }
+
+    /// Alle Szenen in Apple Home mit der Zahl ihrer Aktionen, für den Testkanal: ob sie von Lumi stammen und ob Lumi sie
+    /// unter diesem Namen wiederfindet.
+    func sceneSummary() async throws -> [String] {
+        let manager = try await loadedManager(wait: 4)
+        guard let home = manager.primaryHome ?? manager.homes.first else { return [] }
+        let stored = Self.storedScenes
+        var lines = home.actionSets.map { set in
+            "„\(set.name)“ \(set.actions.count) Aktionen, \(set.actionSetType == HMActionSetTypeUserDefined ? "eigene" : set.actionSetType)\(stored[set.name] != nil ? ", von Lumi" : "")"
+        }
+        let names = Set(home.actionSets.map(\.name))
+        for name in stored.keys.sorted() where !names.contains(name) {
+            lines.append("Lumi kennt „\(name)“, Apple Home hat sie nicht mehr")
+        }
+        return lines
     }
 
     // MARK: Automationen
@@ -516,30 +558,35 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
                 forEvaluatingTriggerOccurringBetweenSignificantEvent: HMSignificantTimeEvent(significantEvent: .sunset, offset: nil),
                 secondSignificantEvent: HMSignificantTimeEvent(significantEvent: .sunrise, offset: nil)
             )
+            let steps: [HomeScenes.Step]
+            let events: [HMEvent]
+            let predicate: NSPredicate?
             switch name {
             case HomeAutomations.tvName:
-                guard let tv = settings.tv, let scene = HomeAutomations.filmSceneName(config: config) else { continue }
-                guard let set = home.actionSets.first(where: { $0.name == scene }) else {
-                    throw LightError.homeKit("Die Szene „\(scene)“ fehlt noch in Apple Home. Schalte zuerst „Stimmungen als Szenen in Apple Home“ ein.")
-                }
+                guard let tv = settings.tv, let tvSteps = HomeAutomations.tvSteps(config: config) else { continue }
                 let television = manager.homes.flatMap(\.accessories).flatMap(\.services).first { $0.uniqueIdentifier.uuidString == tv.service }
                     ?? manager.homes.flatMap(\.accessories).first { $0.name == tv.name }?.services.first(where: \.isTelevision)
                 guard let active = television?.characteristics.first(where: { $0.characteristicType == HMCharacteristicTypeActive || $0.characteristicType == HMCharacteristicTypePowerState }) else {
                     throw LightError.homeKit("„\(tv.name)“ gibt es in Apple Home auf diesem iPhone nicht oder er lässt sich dort nicht schalten.")
                 }
-                let event = HMCharacteristicEvent(characteristic: active, triggerValue: NSNumber(value: 1))
-                try await add(trigger: HMEventTrigger(name: name, events: [event], end: nil, recurrences: nil, predicate: between), set: set, to: home)
+                steps = tvSteps
+                events = [HMCharacteristicEvent(characteristic: active, triggerValue: NSNumber(value: 1))]
+                predicate = between
             case HomeAutomations.leaveName:
-                let set = try await actionSet(named: name, steps: HomeAutomations.leaveSteps(config: config), in: home, services: all)
-                let event = HMPresenceEvent(presenceEventType: .lastExit, presenceUserType: .homeUsers)
-                try await add(trigger: HMEventTrigger(name: name, events: [event], end: nil, recurrences: nil, predicate: nil), set: set, to: home)
+                steps = HomeAutomations.leaveSteps(config: config)
+                events = [HMPresenceEvent(presenceEventType: .lastExit, presenceUserType: .homeUsers)]
+                predicate = nil
             case HomeAutomations.arriveName:
-                guard let steps = HomeAutomations.hallSteps(config: config) else { continue }
-                let set = try await actionSet(named: name, steps: steps, in: home, services: all)
-                let event = HMPresenceEvent(presenceEventType: .firstEntry, presenceUserType: .homeUsers)
-                try await add(trigger: HMEventTrigger(name: name, events: [event], end: nil, recurrences: nil, predicate: between), set: set, to: home)
+                guard let hall = HomeAutomations.hallSteps(config: config) else { continue }
+                steps = hall
+                events = [HMPresenceEvent(presenceEventType: .firstEntry, presenceUserType: .homeUsers)]
+                predicate = between
             default:
                 continue
+            }
+            try await retrying("Automation „\(name)“") {
+                let set = try await actionSet(named: name, steps: steps, in: home, services: all)
+                try await add(trigger: HMEventTrigger(name: name, events: events, end: nil, recurrences: nil, predicate: predicate), set: set, to: home)
             }
             stored[name] = signature
             Self.storedAutomations = stored
@@ -549,7 +596,14 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
     }
 
     private func actionSet(named name: String, steps: [HomeScenes.Step], in home: HMHome, services all: [Found]) async throws -> HMActionSet {
-        let set = try await home.addActionSet(named: name)
+        // Ein Rest vom vorigen Versuch gleichen Namens wird geleert und neu gefüllt.
+        let set: HMActionSet
+        if let existing = home.actionSets.first(where: { $0.name == name }) {
+            set = existing
+            for action in existing.actions { try await existing.removeAction(action) }
+        } else {
+            set = try await home.addActionSet(named: name)
+        }
         for step in steps {
             guard let found = Self.match(step.bulb, in: all) else { continue }
             for command in step.commands {
@@ -563,6 +617,8 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
     }
 
     private func add(trigger: HMEventTrigger, set: HMActionSet, to home: HMHome) async throws {
+        // Ein Rest vom vorigen Versuch gleichen Namens geht vorher weg.
+        if let old = home.triggers.first(where: { $0.name == trigger.name }) { try await home.removeTrigger(old) }
         try await home.addTrigger(trigger)
         try await trigger.addActionSet(set)
         try await trigger.enable(true)

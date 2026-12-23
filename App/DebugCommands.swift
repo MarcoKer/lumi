@@ -7,7 +7,7 @@ import Foundation
 /// Jeder Schritt: `{"bulb": "<Name oder ID>", "delay": 2, "power": true, "brightness": 20, "kelvin": 2700,
 /// "rgb": 16711680, "segments": [0, 1], "segmentBrightness": 0, "capability": {…roh wie bei Govee…}}`.
 /// Mit `segments` gilt `rgb` je Abschnitt, ohne `segments` für die ganze Lampe.
-/// Apple Home: `{"home": "list"}` zählt auf, was dort hängt, `{"home": "add", "bulb": "<Name>"}` nimmt eine Lampe
+/// Apple Home: `{"home": "list"}` zählt auf, was dort hängt, `{"home": "links"}` Lumis Verknüpfungen dazu, `{"home": "add", "bulb": "<Name>"}` nimmt eine Lampe
 /// in Lumi auf, `{"automations": {"leaveOff": true, "arriveHall": true, "tvFilm": true, "tv": "<Name>"}}` schaltet
 /// die Automationen wie in den Einstellungen. Eine Birne aus Apple Home bekommt `power`, `brightness`, `kelvin` und `rgb` über HomeKit.
 extension Notification.Name {
@@ -62,6 +62,15 @@ enum DebugCommands {
                 BackgroundWatch.isEnabled = on
                 await MainActor.run { NotificationCenter.default.post(name: .lumiSetupChanged, object: nil) }
                 GoveeLog.note("Debug \(index + 1): Widget live halten \(on ? "an" : "aus")")
+                continue
+            }
+            // Szenen und Automationen in Apple Home einmal komplett neu schreiben, etwa nach neuen Verknüpfungen.
+            if step["rewriteHome"] as? Bool == true {
+                await MainActor.run {
+                    AppleHome.forgetWritten()
+                    NotificationCenter.default.post(name: .lumiSetupChanged, object: nil)
+                }
+                GoveeLog.note("Debug \(index + 1): Szenen und Automationen in Apple Home werden neu geschrieben")
                 continue
             }
             // Szenen-Export an- oder abschalten, wie der Schalter in den Einstellungen.
@@ -152,6 +161,25 @@ enum DebugCommands {
                 await MainActor.run { NotificationCenter.default.post(name: .lumiSetupChanged, object: nil) }
             } catch {
                 GoveeLog.note("Debug \(index + 1) Apple Home: \(error.localizedDescription)")
+            }
+        case "links":
+            // Lumis Verknüpfungstabelle: jede Birne mit ihrer Lampe, ihrem Raum und ihrem Gegenstück in Apple Home,
+            // und ob es das dort gerade noch gibt.
+            let present = Set(((try? await AppleHome.shared.devices(lights: true)) ?? []).map(\.bulb.homeKitID)
+                + ((try? await AppleHome.shared.devices(lights: false)) ?? []).map(\.bulb.homeKitID))
+            for bulb in config.bulbs {
+                let lamp = config.lamps.first { $0.bulbIDs.contains(bulb.id) }
+                let place = lamp.map { "Lampe „\($0.name)“ in „\(config.room($0.roomID)?.name ?? "ohne Raum")“" } ?? "in keiner Lampe"
+                let home: String
+                if let link = bulb.homeKitLink {
+                    home = "Home „\(link.name)“ \(link.service) \(present.contains(link.service) ? "vorhanden" : "FEHLT in Apple Home")"
+                } else {
+                    home = "ohne Apple Home"
+                }
+                GoveeLog.note("Debug \(index + 1) Verknüpfung: \(bulb.isHomeKit ? "Home-Gerät" : "Govee") „\(bulb.name)“ \(bulb.sku) \(bulb.isHomeKit ? "" : bulb.id + " ")\(place), \(home)")
+            }
+            for line in (try? await AppleHome.shared.sceneSummary()) ?? [] {
+                GoveeLog.note("Debug \(index + 1) Szene: \(line)")
             }
         case "match":
             await matchHomeLights(index: index, config: &config)
