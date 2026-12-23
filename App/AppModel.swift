@@ -276,7 +276,7 @@ final class AppModel {
         do {
             let controller = try currentController()
             refreshHomeKit(with: controller)
-            adopt(try await controller.refreshStates(of: config.goveeBulbs))
+            adopt(try await controller.refreshStates(of: config.goveeOnlyBulbs))
             countLocalBulbs()
             WatchSync.shared.push()
             reloadWidgets()
@@ -309,7 +309,7 @@ final class AppModel {
 
     /// Getrennt von den Govee-Lampen, damit die nicht auf Apple Home warten. Danach hört Lumi auf Änderungen von dort.
     private func refreshHomeKit(with controller: LightController) {
-        let devices = config.homeKitBulbs
+        let devices = config.appleHomeBulbs
         guard !devices.isEmpty else { return }
         Task {
             if let fresh = try? await controller.refreshStates(of: devices) {
@@ -336,26 +336,28 @@ final class AppModel {
         reloadWidgets()
     }
 
-    /// Übernimmt eine Steckdose oder Lampe aus Apple Home. Gibt es dieselben Birnen auch bei Govee, werden die ausgeblendet.
+    /// Übernimmt eine Steckdose oder Lampe aus Apple Home als eigene Leuchte.
     func add(_ device: AppleHome.Device) {
         let room = config.rooms.first { $0.name.localizedCaseInsensitiveCompare(device.roomName ?? "") == .orderedSame }
-        let twins = device.bulb.isHomeKitLight ? config.twins(of: device.bulb) : []
         update { config in
             if device.bulb.isPlug {
                 config.add(plug: device.bulb, to: room?.id)
             } else {
-                // Die Lampe aus Apple Home erbt den Raum ihres Zwillings, wenn Apple Home keinen passenden nennt.
-                let twinRoom = twins.compactMap { twin in config.lamps.first { $0.bulbIDs.contains(twin.id) }?.roomID }.first
-                config.add(light: device.bulb, to: room?.id ?? twinRoom)
-                config.hide(bulbIDs: twins.map(\.id))
+                config.add(light: device.bulb, to: room?.id)
             }
         }
-        if twins.count == 1 {
-            showNotice("„\(twins[0].name)“ aus der Govee-Liste ausgeblendet, die Lampe läuft jetzt über Apple Home.", symbol: "eye.slash")
-        } else if twins.count > 1 {
-            showNotice("\(twins.count) Govee-Birnen \(twins[0].sku) ausgeblendet, sie laufen jetzt über Apple Home.", symbol: "eye.slash")
-        }
         if let controller = try? currentController() { refreshHomeKit(with: controller) }
+    }
+
+    /// Dieselbe Lampe gibt es schon bei Govee: Die Govee-Birne bekommt Apple Home dazu und wird dort geschaltet und gehört.
+    func link(_ device: AppleHome.Device, to twin: Bulb) {
+        update { $0.link(goveeID: twin.id, to: device.bulb) }
+        showNotice("„\(twin.name)“ läuft jetzt über Apple Home, Govee bleibt für Aufwachlicht und Abschnitte.", symbol: "link")
+        if let controller = try? currentController() { refreshHomeKit(with: controller) }
+    }
+
+    func unlink(_ bulb: Bulb) {
+        update { $0.unlink(goveeID: bulb.id) }
     }
 
     /// Zeigt an, was außerhalb der Oberfläche geschaltet wurde, etwa per Satz.

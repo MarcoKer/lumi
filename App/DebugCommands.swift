@@ -52,7 +52,7 @@ enum DebugCommands {
                 GoveeLog.note("Debug \(index + 1): Lampe „\(name)“ unbekannt")
                 continue
             }
-            if bulb.isHomeKit {
+            if bulb.isHomeKit || (fromHome != nil) || (bulb.usesHomeKit && step["homekit"] as? Bool == true) {
                 await runHomeKit(step, on: bulb, index: index)
                 continue
             }
@@ -92,19 +92,26 @@ enum DebugCommands {
             } catch {
                 GoveeLog.note("Debug \(index + 1) Apple Home: \(error.localizedDescription)")
             }
-        case "add":
+        case "add", "link":
             let name = step["bulb"] as? String ?? ""
             do {
                 guard let device = try await AppleHome.shared.devices(lights: true).first(where: { $0.bulb.name == name || $0.bulb.homeKitID == name }) else {
                     return GoveeLog.note("Debug \(index + 1) Apple Home: Lampe „\(name)“ nicht gefunden")
                 }
-                let twins = config.twins(of: device.bulb)
-                config.add(light: device.bulb, to: nil)
-                config.hide(bulbIDs: twins.map(\.id))
+                if action == "link" {
+                    let govee = step["govee"] as? String ?? ""
+                    guard let twin = config.goveeBulbs.first(where: { $0.id == govee || $0.name == govee }) else {
+                        return GoveeLog.note("Debug \(index + 1) Apple Home: Govee-Birne „\(govee)“ unbekannt")
+                    }
+                    config.link(goveeID: twin.id, to: device.bulb)
+                    GoveeLog.note("Debug \(index + 1) Apple Home: „\(name)“ mit „\(twin.name)“ verknüpft")
+                } else {
+                    config.add(light: device.bulb, to: nil)
+                    GoveeLog.note("Debug \(index + 1) Apple Home: „\(name)“ aufgenommen, mögliche Zwillinge: \(config.twins(of: device.bulb).map(\.name).joined(separator: ", "))")
+                }
                 HomeStore.shared.save(config)
                 // Sonst schreibt die App gleich ihre ältere Einrichtung aus dem Speicher zurück.
                 await MainActor.run { NotificationCenter.default.post(name: .lumiSetupChanged, object: nil) }
-                GoveeLog.note("Debug \(index + 1) Apple Home: „\(name)“ aufgenommen, Zwillinge ausgeblendet: \(twins.map(\.name).joined(separator: ", "))")
             } catch {
                 GoveeLog.note("Debug \(index + 1) Apple Home: \(error.localizedDescription)")
             }

@@ -6,6 +6,8 @@ struct HomeLightPicker: View {
     @Environment(\.dismiss) private var dismiss
     @State private var lights: [AppleHome.Device]?
     @State private var problem: String?
+    /// Welche Govee-Birne zu welcher Lampe aus Apple Home gehört, wenn jemand den Vorschlag ändert. Leer heißt: keine.
+    @State private var twinChoices: [String: String] = [:]
 
     var body: some View {
         NavigationStack {
@@ -28,38 +30,14 @@ struct HomeLightPicker: View {
                     List {
                         Section {
                             ForEach(lights) { light in
-                                let isAdded = model.config.homeKitLights.contains { $0.id == light.id }
-                                let twins = isAdded ? [] : model.config.twins(of: light.bulb)
-                                HStack(spacing: 14) {
-                                    Button { model.add(light) } label: {
-                                        HStack(spacing: 14) {
-                                            BulbBuddy(isOn: isAdded, rgb: ColorMath.displayRGB(kelvin: 2700)).frame(height: 40)
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Text(light.bulb.name)
-                                                Text(Self.details(of: light)).font(.caption).foregroundStyle(.secondary)
-                                                if !twins.isEmpty {
-                                                    Label(Self.twinHint(twins), systemImage: "eye.slash").font(.caption2).foregroundStyle(.orange)
-                                                }
-                                            }
-                                            Spacer()
-                                            Image(systemName: isAdded ? "checkmark.circle.fill" : "plus.circle")
-                                                .font(.title3)
-                                                .foregroundStyle(.tint)
-                                        }
-                                        .contentShape(.rect)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .disabled(isAdded)
-                                    .accessibilityValue(isAdded ? "Hinzugefügt" : "")
-                                    Button("Blinken") { Task { await identify(light) } }
-                                        .buttonStyle(.bordered)
-                                        .controlSize(.small)
-                                        .accessibilityLabel("\(light.bulb.name) blinken lassen")
-                                }
+                                HomeLightRow(light: light, choice: Binding(
+                                    get: { twinChoices[light.id] ?? model.config.twins(of: light.bulb).first?.id },
+                                    set: { twinChoices[light.id] = $0 ?? "" }
+                                ), identify: { Task { await identify(light) } })
                             }
                         } footer: {
                             Text((hasDuplicateNames ? "Mehrere Lampen heißen gleich. Lumi zählt sie durch; mit „Blinken“ siehst du, welche gemeint ist. Eigene Namen in der Home-App helfen Siri und dem zweiten iPhone. " : "")
-                                + "Lampen aus Apple Home reagieren sofort und melden Lumi, wenn jemand sie in der Home-App oder per Siri schaltet. Einschlaf-Timer und Aufwachlicht lassen sie aus, dafür müsste Lumi im Hintergrund laufen.")
+                                + "Ist dieselbe Lampe schon über Govee in Lumi, verknüpfe sie: Dann schaltet und hört Lumi sie über Apple Home, Govee bleibt für Aufwachlicht, Abschnitte und Effekte. Eine Lampe nur aus Apple Home reagiert ebenso sofort, macht aber bei Einschlaf-Timer und Aufwachlicht nicht mit.")
                         }
                     }
                 } else {
@@ -83,13 +61,6 @@ struct HomeLightPicker: View {
         return ([light.roomName, light.model].compactMap { $0 } + [abilities.joined(separator: ", ")]).joined(separator: " · ")
     }
 
-    /// „Auch bei Govee als „Esslampe“, wird dort ausgeblendet“
-    static func twinHint(_ twins: [Bulb]) -> String {
-        twins.count == 1
-            ? "Auch bei Govee als „\(twins[0].name)“, wird dort ausgeblendet"
-            : "Bei Govee stehen \(twins.count) Birnen \(twins[0].sku), die werden dann ausgeblendet"
-    }
-
     private func identify(_ light: AppleHome.Device) async {
         do {
             try await AppleHome.shared.identify(light.bulb)
@@ -106,6 +77,66 @@ struct HomeLightPicker: View {
         } catch is CancellationError {
         } catch {
             problem = error.localizedDescription
+        }
+    }
+}
+
+/// Eine Lampe aus Apple Home in der Liste: übernehmen, mit einer Govee-Birne verknüpfen oder blinken lassen.
+private struct HomeLightRow: View {
+    @Environment(AppModel.self) private var model
+    let light: AppleHome.Device
+    /// Govee-Birne, die dieselbe Lampe ist. `nil`: als eigene Leuchte übernehmen.
+    @Binding var choice: String?
+    let identify: () -> Void
+
+    var body: some View {
+        let config = model.config
+        let linked = config.linked(to: light.bulb)
+        let isAdded = linked != nil || config.homeKitLights.contains { $0.id == light.id }
+        let candidates = config.twins(of: light.bulb)
+        let chosen = candidates.first { $0.id == choice } ?? config.goveeOnlyBulbs.first { $0.id == choice }
+        HStack(spacing: 14) {
+            Button {
+                if let chosen { model.link(light, to: chosen) } else { model.add(light) }
+            } label: {
+                HStack(spacing: 14) {
+                    BulbBuddy(isOn: isAdded, rgb: ColorMath.displayRGB(kelvin: 2700)).frame(height: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(light.bulb.name)
+                        Text(HomeLightPicker.details(of: light)).font(.caption).foregroundStyle(.secondary)
+                        if let linked {
+                            Label("Verknüpft mit „\(linked.name)“ von Govee", systemImage: "link").font(.caption2).foregroundStyle(.secondary)
+                        } else if !isAdded, let chosen {
+                            Label("Dieselbe Lampe wie „\(chosen.name)“ bei Govee, wird verknüpft", systemImage: "link")
+                                .font(.caption2).foregroundStyle(.orange)
+                        } else if !isAdded, !candidates.isEmpty {
+                            Label("Bei Govee gibt es \(candidates.count) Birnen \(candidates[0].sku), unten eine wählen", systemImage: "questionmark.circle")
+                                .font(.caption2).foregroundStyle(.orange)
+                        }
+                    }
+                    Spacer()
+                    Image(systemName: isAdded ? "checkmark.circle.fill" : chosen != nil ? "link.circle" : "plus.circle")
+                        .font(.title3)
+                        .foregroundStyle(.tint)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .disabled(isAdded)
+            .accessibilityValue(isAdded ? "Hinzugefügt" : chosen != nil ? "Wird mit \(chosen!.name) verknüpft" : "")
+            Button("Blinken", action: identify)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .accessibilityLabel("\(light.bulb.name) blinken lassen")
+        }
+        if !isAdded, !config.goveeOnlyBulbs.isEmpty {
+            Picker("Bei Govee", selection: Binding(get: { chosen?.id ?? "" }, set: { choice = $0.isEmpty ? nil : $0 })) {
+                Text("Keine, eigene Leuchte").tag("")
+                ForEach(candidates + config.goveeOnlyBulbs.filter { bulb in !candidates.contains(bulb) }) { bulb in
+                    Text("\(bulb.name) (\(bulb.sku))").tag(bulb.id)
+                }
+            }
+            .font(.caption)
         }
     }
 }

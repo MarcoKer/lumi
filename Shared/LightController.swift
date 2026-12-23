@@ -213,16 +213,18 @@ struct LightController: Sendable {
     var transport: LightQueue.Transport {
         LightQueue.Transport(
             local: { [lan, backend] commands, bulb, verify in
-                if bulb.isHomeKit {
-                    // Apple Home ist selbst der schnelle Weg ohne Tageslimit. Beim Ziehen am Regler gehen die Zwischenwerte
-                    // gleich raus; was ankommen muss, läuft unten mit Fehlermeldung.
-                    guard !verify, backend.handlesHomeKit else { return commands }
-                    for command in commands { try? await backend.send(command, to: bulb) }
-                    return []
+                var remaining = commands
+                if let lan, !bulb.isHomeKit {
+                    let possible = remaining.filter { GoveeLAN.message(for: $0) != nil }
+                    if await lan.send(possible, to: bulb, verify: verify) { remaining.removeAll { possible.contains($0) } }
                 }
-                guard let lan else { return commands }
-                let possible = commands.filter { GoveeLAN.message(for: $0) != nil }
-                return await lan.send(possible, to: bulb, verify: verify) ? commands.filter { !possible.contains($0) } : commands
+                if !verify, bulb.usesHomeKit, backend.handlesHomeKit {
+                    // Apple Home ist auch ein schneller Weg ohne Tageslimit. Beim Ziehen am Regler gehen die Zwischenwerte
+                    // gleich raus; was ankommen muss, läuft unten mit Fehlermeldung.
+                    for command in remaining where HomeKitLight.handles(command) { try? await backend.send(command, to: bulb) }
+                    remaining.removeAll(where: HomeKitLight.handles)
+                }
+                return remaining
             },
             cloud: { [backend] command, bulb in try await backend.send(command, to: bulb) },
             finished: { [store] bulb, delivered, error in
@@ -250,7 +252,7 @@ struct LightController: Sendable {
     /// Während des Ziehens: nur an lokal erreichbare Lampen und an Apple Home, ohne Bestätigung und ohne Cloud.
     func preview(_ plan: LightPlan) {
         let transport = transport
-        for step in plan.steps where (step.bulb.isHomeKit && backend.handlesHomeKit) || lan?.canReach(step.bulb) == true {
+        for step in plan.steps where (step.bulb.usesHomeKit && backend.handlesHomeKit) || lan?.canReach(step.bulb) == true {
             queue.preview(step.commands, to: step.bulb, via: transport)
         }
     }

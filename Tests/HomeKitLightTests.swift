@@ -167,7 +167,7 @@ struct HomeKitLightTests {
         #expect(config.twins(of: home("esszimmer 1 ")).map(\.id) == ["govee-1"], "Gleicher Name, Groß- und Kleinschreibung egal")
         #expect(config.twins(of: home("Flurlicht", model: "H14C0")).map(\.id) == ["govee-2"], "Einziges Gerät dieses Modells")
         #expect(config.twins(of: home("Stehlampe", model: "H14C1")).map(\.id) == ["demo-4"], "Der Name zählt mehr als das Modell")
-        #expect(config.twins(of: home("Nirgends", model: "DEMO")).isEmpty, "Mehrere Birnen desselben Modells: noch nicht eindeutig")
+        #expect(config.twins(of: home("Nirgends", model: "DEMO")).count == 7, "Alle Birnen desselben Modells zur Auswahl")
         #expect(config.twins(of: home("Nirgends")).isEmpty)
 
         let twin = try #require(config.twins(of: home("Esszimmer 1")).first)
@@ -188,25 +188,62 @@ struct HomeKitLightTests {
         #expect(old.hiddenBulbs.isEmpty)
     }
 
-    /// Vier Esszimmer-Birnen heißen in Apple Home alle „Govee Smart Bulb“ und bei Govee anders.
-    @Test func sameModelTwinsAreHiddenOnceAllAreKnown() {
+    /// Dieselbe Birne bei Govee und in Apple Home: Die Govee-Birne bleibt die Birne und bekommt Apple Home dazu.
+    @Test func linkingKeepsGoveeAndAddsAppleHome() throws {
         var config = HomeConfig()
-        config.bulbs = ["Esslampe", "Esszimmerlampe 2", "Esszimmer Lampe 3 wirk", "Esszimmerlampe 4"].enumerated().map {
-            Bulb(id: "govee-\($0)", sku: "H14C1", name: $1)
-        }
+        let living = Room(name: "Wohnzimmer")
+        config.rooms = [living]
+        config.bulbs = ["Esslampe", "Esszimmerlampe 2"].enumerated().map { Bulb(id: "govee-\($0)", sku: "H14C1", name: $1, segments: nil) }
+        config.bulbs.append(Bulb(id: "floor", sku: "H6076", name: "Floor Lampe Fenster", segments: 15))
         config.merge(bulbs: config.bulbs)
-        let lights = (1...4).map { HomeKitLight.bulb(id: "hk-\($0)", name: "Govee Smart Bulb", features: color, model: "H14C1") }
-        for light in lights.dropLast() {
-            #expect(config.twins(of: light).isEmpty, "Solange Birnen fehlen, bleibt die Govee-Liste stehen")
-            config.add(light: light, to: nil)
-        }
-        #expect(config.lamps.map(\.name).suffix(3) == ["Govee Smart Bulb", "Govee Smart Bulb 2", "Govee Smart Bulb 3"], "Gleiche Namen werden durchgezählt")
-        let twins = config.twins(of: lights[3])
-        #expect(twins.count == 4 && twins.allSatisfy { $0.sku == "H14C1" })
-        config.add(light: lights[3], to: nil)
-        config.hide(bulbIDs: twins.map(\.id))
-        #expect(config.goveeBulbs.isEmpty && config.hiddenBulbs.count == 4 && config.lamps.count == 4)
-        #expect(config.twins(of: lights[3]).isEmpty, "Ausgeblendete zählen nicht mehr als Zwillinge")
+        for index in config.lamps.indices { config.lamps[index].roomID = living.id }
+        let light = HomeKitLight.bulb(id: "hk-2", name: "Esszimmerlampe 2", features: color, model: "H14C1")
+        #expect(config.twins(of: light).map(\.id) == ["govee-1"])
+
+        config.link(goveeID: "govee-1", to: light)
+        let linked = try #require(config.bulbs.first { $0.id == "govee-1" })
+        #expect(linked.homeKit == HomeKitLink(service: "hk-2", name: "Esszimmerlampe 2") && linked.usesHomeKit && !linked.isHomeKit)
+        #expect(linked.homeKitLink?.service == "hk-2" && linked.sku == "H14C1", "Govee-Kennung und Modell bleiben")
+        #expect(config.linked(to: light) == linked && config.linkedBulbs == [linked] && config.appleHomeBulbs == [linked])
+        #expect(config.goveeOnlyBulbs.map(\.id) == ["govee-0", "floor"] && config.goveeBulbs.count == 3 && config.homeKitBulbs.isEmpty)
+        #expect(config.twins(of: light).isEmpty, "Verknüpfte stehen nicht mehr zur Wahl")
+        #expect(config.lamps.count == 3, "Keine neue Leuchte")
+
+        // Govee weiß nichts davon, die Verknüpfung überlebt die Geräteliste.
+        config.merge(bulbs: config.bulbs.map { var bulb = $0; bulb.homeKit = nil; return bulb })
+        #expect(config.bulbs.first { $0.id == "govee-1" }?.homeKit?.service == "hk-2")
+
+        // Aufwachlicht, Widget und Uhr laufen weiter über Govee, Apple Home liefert Zustand und Steuerung.
+        let room = LightTarget.room(living.id)
+        #expect(config.backgroundLights(for: room).map(\.id) == ["govee-0", "govee-1", "floor"])
+        #expect(!config.needsApp(for: room) && config.withoutHomeKit() == config)
+        #expect(config.lightGroups(for: room).flatMap { $0 }.contains { $0.id == "govee-1" })
+
+        // War die Lampe aus Apple Home schon für sich da, verschwindet sie beim Verknüpfen.
+        let other = HomeKitLight.bulb(id: "hk-0", name: "Esslampe", features: color, model: "H14C1")
+        config.add(light: other, to: nil)
+        #expect(config.homeKitLights.count == 1)
+        config.link(goveeID: "govee-0", to: other)
+        #expect(config.homeKitLights.isEmpty && config.bulbs.first { $0.id == "govee-0" }?.homeKit?.service == "hk-0" && config.lamps.count == 3)
+
+        // Dieselbe Lampe aus Apple Home kann nur zu einer Govee-Birne gehören.
+        config.link(goveeID: "floor", to: other)
+        #expect(config.bulbs.first { $0.id == "govee-0" }?.homeKit == nil && config.bulbs.first { $0.id == "floor" }?.homeKit?.service == "hk-0")
+        config.unlink(goveeID: "floor")
+        #expect(config.linkedBulbs.map(\.id) == ["govee-1"])
+        config.link(goveeID: "hk-x", to: other)
+        #expect(config.linkedBulbs.map(\.id) == ["govee-1"], "Nur Govee-Birnen lassen sich verknüpfen")
+
+        let data = try JSONEncoder().encode(config)
+        #expect(try JSONDecoder().decode(HomeConfig.self, from: data) == config)
+    }
+
+    @Test func appleHomeHandlesOnlyWhatItKnows() {
+        #expect(HomeKitLight.handles(.power(true)) && HomeKitLight.handles(.brightness(3)) && HomeKitLight.handles(.rgb(1)) && HomeKitLight.handles(.kelvin(2700)))
+        #expect(!HomeKitLight.handles(.segments([0], rgb: 1)) && !HomeKitLight.handles(.effect(LightEffect(name: "x", paramID: 1, id: 1))))
+        let plug = Bulb.plug(id: "P", name: "Kaffee")
+        #expect(plug.homeKitLink == HomeKitLink(service: "P", name: "Kaffee") && plug.usesHomeKit, "Alte Steckdosen ohne Verknüpfungsfeld")
+        #expect(Bulb(id: "g", sku: "H6008", name: "Kugel").homeKitLink == nil)
     }
 
     /// Marco hat die Birnen in der Home-App von „Govee Smart Bulb“ in „Esszimmerlampe 2“ umbenannt.
@@ -224,6 +261,14 @@ struct HomeKitLightTests {
         config.renameHomeKit(bulbID: "demo-1", to: "Egal")
         config.renameHomeKit(bulbID: second.id, to: "   ")
         #expect(config.bulbs.map(\.name) == ["Esszimmerlampe", "Esszimmerlampe 2"], "Nur Apple Home, keine leeren Namen")
+
+        // Bei einer verknüpften Govee-Birne wandert nur der Name in Apple Home mit.
+        config.bulbs.append(Bulb(id: "govee", sku: "H14C1", name: "Esslampe"))
+        config.merge(bulbs: config.bulbs)
+        config.link(goveeID: "govee", to: HomeKitLight.bulb(id: "hk", name: "Govee Smart Bulb", features: color))
+        config.renameHomeKit(bulbID: "govee", to: "Esszimmerlampe 3")
+        let linked = config.bulbs.first { $0.id == "govee" }
+        #expect(linked?.name == "Esslampe" && linked?.homeKit?.name == "Esszimmerlampe 3" && config.lamps.last?.name == "Esslampe")
     }
 
     @Test func widgetBackendLeavesAppleHomeToTheApp() async throws {

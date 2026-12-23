@@ -60,6 +60,14 @@ enum HomeKitLight {
 
     // MARK: Befehle
 
+    /// Ob Apple Home diesen Befehl überhaupt kennt. Abschnitte und Govee-Effekte gehen nur über Govee.
+    static func handles(_ command: BulbCommand) -> Bool {
+        switch command {
+        case .power, .brightness, .rgb, .kelvin: true
+        case .effect, .segments: false
+        }
+    }
+
     /// Was für einen Befehl geschrieben werden muss, in der richtigen Reihenfolge.
     /// Farbe wird erst als Farbton, dann als Sättigung geschrieben: Eine weiße Lampe bleibt so weiß, bis die Farbe stimmt.
     static func writes(for command: BulbCommand, features: Features) -> [Write] {

@@ -388,11 +388,12 @@ struct LampsEditor: View {
         .sheet(isPresented: $isAddingLight) { HomeLightPicker() }
     }
 
-    /// „Steckdose“, „Apple Home“, „2 Birnen“
+    /// „Steckdose“, „1 Birne · Apple Home“, „2 Birnen · Govee + Apple Home“
     static func kind(of lamp: Lamp, in config: HomeConfig) -> String {
         if config.isPlug(lamp) { return "Steckdose" }
         let count = lamp.bulbIDs.count == 1 ? "1 Birne" : "\(lamp.bulbIDs.count) Birnen"
-        return config.isHomeKit(lamp) ? "\(count) · Apple Home" : count
+        if config.isHomeKit(lamp) { return "\(count) · Apple Home" }
+        return config.bulbs(of: lamp).contains { $0.homeKit != nil } ? "\(count) · Govee + Apple Home" : count
     }
 }
 
@@ -430,6 +431,8 @@ private struct LampEditor: View {
                                     Text("Jetzt in \(other.name)").font(.caption).foregroundStyle(.secondary)
                                 } else if bulb.isHomeKit {
                                     Text("Apple Home").font(.caption).foregroundStyle(.secondary)
+                                } else if let link = bulb.homeKit {
+                                    Text("Govee, in Apple Home „\(link.name)“").font(.caption).foregroundStyle(.secondary)
                                 }
                             }
                             Button("Blinken") { Task { await model.identify(bulb) } }
@@ -452,14 +455,26 @@ private struct LampEditor: View {
                     } footer: {
                         Text("In Apple Home bleibt die Lampe erhalten.")
                     }
-                } else if !model.config.homeKitLights.isEmpty, lamp.bulbIDs.allSatisfy({ id in model.config.goveeBulbs.contains { $0.id == id } }) {
-                    Section {
-                        Button("Bei Govee ausblenden") {
-                            model.update { $0.hide(bulbIDs: lamp.bulbIDs) }
-                            dismiss()
+                } else if lamp.bulbIDs.allSatisfy({ id in model.config.goveeBulbs.contains { $0.id == id } }) {
+                    let linked = model.config.bulbs(of: lamp).filter { $0.homeKit != nil }
+                    if !linked.isEmpty {
+                        Section {
+                            ForEach(linked) { bulb in
+                                Button("Verknüpfung mit Apple Home lösen: \(bulb.name)") { model.unlink(bulb) }
+                            }
+                        } footer: {
+                            Text("Verknüpft schaltet und hört Lumi die Birne über Apple Home, Govee bleibt für Aufwachlicht, Abschnitte und Effekte. Gelöst läuft wieder alles über Govee.")
                         }
-                    } footer: {
-                        Text("Wenn du dieselbe Birne schon als Lampe aus Apple Home hast. Unter „Ausgeblendete Govee-Birnen“ holst du sie zurück.")
+                    }
+                    if !model.config.homeKitLights.isEmpty {
+                        Section {
+                            Button("Bei Govee ausblenden") {
+                                model.update { $0.hide(bulbIDs: lamp.bulbIDs) }
+                                dismiss()
+                            }
+                        } footer: {
+                            Text("Wenn du dieselbe Birne als eigene Lampe aus Apple Home hast. Unter „Ausgeblendete Govee-Birnen“ holst du sie zurück.")
+                        }
                     }
                 }
             }

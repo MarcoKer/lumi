@@ -1,6 +1,8 @@
 import HomeKit
 
-/// Schickt Govee-Birnen an Govee und alles aus Apple Home an HomeKit.
+/// Schickt Govee-Birnen an Govee und alles aus Apple Home an HomeKit. Eine Birne, die beides ist, bekommt Schalten,
+/// Helligkeit, Farbe und Weißton über Apple Home (schnell, ohne Tageslimit) und alles andere über Govee; antwortet
+/// Apple Home nicht, springt Govee ein.
 struct HomeBackend: LightBackend {
     let govee: GoveeClient
 
@@ -9,7 +11,10 @@ struct HomeBackend: LightBackend {
     func bulbs() async throws -> [Bulb] { try await govee.bulbs() }
 
     func state(of bulb: Bulb) async throws -> BulbState {
-        bulb.isHomeKit ? try await AppleHome.shared.state(of: bulb) : try await govee.state(of: bulb)
+        guard bulb.usesHomeKit else { return try await govee.state(of: bulb) }
+        let state = try await AppleHome.shared.state(of: bulb)
+        guard state.isOnline == false, !bulb.isHomeKit else { return state }
+        return try await govee.state(of: bulb)
     }
 
     func effects(of bulb: Bulb) async throws -> [LightEffect] {
@@ -17,8 +22,13 @@ struct HomeBackend: LightBackend {
     }
 
     func send(_ command: BulbCommand, to bulb: Bulb) async throws {
-        guard bulb.isHomeKit else { return try await govee.send(command, to: bulb) }
-        try await AppleHome.shared.send(command, to: bulb)
+        guard bulb.usesHomeKit, bulb.isHomeKit || HomeKitLight.handles(command) else { return try await govee.send(command, to: bulb) }
+        do {
+            try await AppleHome.shared.send(command, to: bulb)
+        } catch where !bulb.isHomeKit {
+            GoveeLog.note("HomeKit: „\(bulb.name)“ nicht erreicht, Govee übernimmt: \(error.localizedDescription)")
+            try await govee.send(command, to: bulb)
+        }
     }
 }
 
@@ -133,7 +143,7 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
     func state(of bulb: Bulb) async throws -> BulbState {
         let found = try await find(bulb, wait: 4)
         watch(found, as: bulb)
-        if found.name != bulb.name, found.service.uniqueIdentifier.uuidString == bulb.homeKitID {
+        if let link = bulb.homeKitLink, found.name != link.name, found.service.uniqueIdentifier.uuidString == link.service {
             NotificationCenter.default.post(name: .lumiHomeKitRenamed, object: nil, userInfo: ["bulbID": bulb.id, "name": found.name])
         }
         guard found.accessory.isReachable else { return BulbState(isOnline: false, updatedAt: .now) }
@@ -324,11 +334,13 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
         return found
     }
 
-    /// Auf dem zweiten iPhone vergibt Apple andere Kennungen, dort zählt der Name.
+    /// Auf dem zweiten iPhone vergibt Apple andere Kennungen, dort zählt der Name in Apple Home.
     private static func match(_ bulb: Bulb, in all: [Found]) -> Found? {
-        all.first { $0.service.uniqueIdentifier.uuidString == bulb.homeKitID }
-            ?? all.first { $0.name == bulb.name && $0.isLight == bulb.isHomeKitLight }
-            ?? all.first { $0.accessory.name == bulb.name && $0.isLight == bulb.isHomeKitLight }
+        guard let link = bulb.homeKitLink else { return nil }
+        let isLight = !bulb.isPlug
+        return all.first { $0.service.uniqueIdentifier.uuidString == link.service }
+            ?? all.first { $0.name == link.name && $0.isLight == isLight }
+            ?? all.first { $0.accessory.name == link.name && $0.isLight == isLight }
     }
 
     private func services(wait: TimeInterval) async throws -> [Found] {

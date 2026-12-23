@@ -13,6 +13,9 @@ struct Bulb: Codable, Hashable, Identifiable, Sendable {
     var segments: Int?
     /// Modell laut Apple Home, etwa „H14C1“. Bei Govee-Birnen steht das in `sku`.
     var model: String?
+    /// Dieselbe Govee-Birne hängt auch in Apple Home: Dann schaltet Lumi sie dort und hört dort mit, Govee bleibt für
+    /// Aufwachlicht, Abschnitte, Effekte und das Widget.
+    var homeKit: HomeKitLink?
 
     var supportsKelvin: Bool { kelvinMin != nil && kelvinMax != nil }
     /// Abschnitte, die sich nacheinander einschalten lassen.
@@ -45,9 +48,24 @@ struct Bulb: Codable, Hashable, Identifiable, Sendable {
     /// Kennung in Apple Home.
     var homeKitID: String { String(id.dropFirst(Self.homeKitPrefix.count)) }
 
+    /// Wo die Birne in Apple Home zu finden ist: bei Geräten nur aus Apple Home aus der Kennung, bei Govee-Birnen aus der
+    /// Verknüpfung. `nil` heißt: nur Govee.
+    var homeKitLink: HomeKitLink? { isHomeKit ? homeKit ?? HomeKitLink(service: homeKitID, name: name) : homeKit }
+
+    /// Ob Apple Home die Birne schalten und melden kann.
+    var usesHomeKit: Bool { homeKitLink != nil }
+
     func clampKelvin(_ value: Int) -> Int {
         min(max(value, kelvinMin ?? 2700), kelvinMax ?? 6500)
     }
+}
+
+/// Der Platz einer Birne in Apple Home. Die Kennung gilt nur auf einem iPhone, das zweite findet die Birne am Namen.
+struct HomeKitLink: Codable, Hashable, Sendable {
+    /// Kennung des Dienstes in Apple Home.
+    var service: String
+    /// Name in Apple Home, so wie die Home-App ihn zeigt.
+    var name: String
 }
 
 /// Eine Lampe im Zimmer. Sie kann aus mehreren Birnen bestehen, die immer gemeinsam geschaltet werden.
@@ -177,11 +195,17 @@ struct HomeConfig: Codable, Hashable, Sendable {
     /// Lampen ohne Steckdosen, von Govee und aus Apple Home.
     var lights: [Bulb] { bulbs.filter { !$0.isPlug } }
     var plugs: [Bulb] { bulbs.filter(\.isPlug) }
-    /// Birnen aus dem Govee-Konto: die einzigen, die Govees Cloud und das WLAN erreichen.
+    /// Birnen aus dem Govee-Konto: die einzigen, die Govees Cloud und das WLAN erreichen. Verknüpfte sind dabei.
     var goveeBulbs: [Bulb] { bulbs.filter { !$0.isHomeKit } }
-    /// Alles aus Apple Home, Steckdosen und Lampen.
+    /// Govee-Birnen, die Apple Home nicht kennt.
+    var goveeOnlyBulbs: [Bulb] { bulbs.filter { !$0.usesHomeKit } }
+    /// Alles, was nur in Apple Home hängt: Steckdosen und Lampen ohne Govee.
     var homeKitBulbs: [Bulb] { bulbs.filter(\.isHomeKit) }
     var homeKitLights: [Bulb] { bulbs.filter(\.isHomeKitLight) }
+    /// Govee-Birnen, die auch in Apple Home hängen.
+    var linkedBulbs: [Bulb] { bulbs.filter { $0.homeKit != nil && !$0.isHomeKit } }
+    /// Alles, was Apple Home schalten und melden kann, mit oder ohne Govee.
+    var appleHomeBulbs: [Bulb] { bulbs.filter(\.usesHomeKit) }
 
     func isPlug(_ lamp: Lamp) -> Bool { lamp.bulbIDs.contains { id in plugs.contains { $0.id == id } } }
 
@@ -263,8 +287,12 @@ struct HomeConfig: Codable, Hashable, Sendable {
     /// Übernimmt die aktuelle Birnenliste. Neue Birnen werden eine eigene Lampe, verschwundene fliegen raus.
     /// Was aus Apple Home kommt, steht nicht bei Govee und bleibt erhalten. Ausgeblendete Birnen bleiben draußen.
     mutating func merge(bulbs fresh: [Bulb]) {
-        let fresh = fresh.filter { bulb in !hiddenBulbs.contains { $0.id == bulb.id } }
-            + homeKitBulbs.filter { known in !fresh.contains { $0.id == known.id } }
+        // Govee weiß nichts von Apple Home, die Verknüpfung bleibt von der bekannten Birne.
+        let fresh = fresh.filter { bulb in !hiddenBulbs.contains { $0.id == bulb.id } }.map { bulb in
+            var bulb = bulb
+            if bulb.homeKit == nil, let known = bulbs.first(where: { $0.id == bulb.id }) { bulb.homeKit = known.homeKit }
+            return bulb
+        } + homeKitBulbs.filter { known in !fresh.contains { $0.id == known.id } }
         bulbs = fresh
         let known = Set(fresh.map(\.id))
         for index in lamps.indices { lamps[index].bulbIDs.removeAll { !known.contains($0) } }
@@ -319,11 +347,18 @@ struct HomeConfig: Codable, Hashable, Sendable {
 
     /// Apple Home hat ein Gerät umbenannt. Die Birne heißt dann auch hier so, denn am Namen findet das zweite iPhone sie.
     /// Eine Leuchte, die noch so hieß wie die Birne, zieht mit; eine selbst benannte bleibt.
+    /// Bei einer verknüpften Govee-Birne ändert sich nur der Name der Verknüpfung.
     mutating func renameHomeKit(bulbID: String, to name: String) {
         let name = name.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty, let index = bulbs.firstIndex(where: { $0.id == bulbID && $0.isHomeKit }), bulbs[index].name != name else { return }
+        guard !name.isEmpty, let index = bulbs.firstIndex(where: { $0.id == bulbID && $0.usesHomeKit }) else { return }
+        guard bulbs[index].isHomeKit else {
+            bulbs[index].homeKit?.name = name
+            return
+        }
+        guard bulbs[index].name != name else { return }
         let old = bulbs[index].name
         bulbs[index].name = name
+        bulbs[index].homeKit?.name = name
         for lampIndex in lamps.indices where lamps[lampIndex].bulbIDs == [bulbID] {
             let lampName = lamps[lampIndex].name
             guard lampName == old || (lampName.hasPrefix(old + " ") && Int(lampName.dropFirst(old.count + 1)) != nil) else { continue }
@@ -342,16 +377,40 @@ struct HomeConfig: Codable, Hashable, Sendable {
         merge(bulbs: bulbs)
     }
 
-    /// Govee-Birnen, die dieselbe Lampe sind wie diese aus Apple Home: erkannt am gleichen Namen, sonst am Modell,
-    /// sobald Lumi so viele Lampen dieses Modells aus Apple Home kennt, wie Govee Birnen davon hat (die vier
-    /// Esszimmer-Birnen heißen in Apple Home alle „Govee Smart Bulb“, bei Govee „Esslampe“ und so weiter).
+    /// Govee-Birnen, die dieselbe Lampe sein könnten wie diese aus Apple Home: bei gleichem Namen genau die eine,
+    /// sonst alle noch nicht verknüpften desselben Modells (die vier Esszimmer-Birnen heißen in Apple Home alle
+    /// „Govee Smart Bulb“, bei Govee „Esslampe“ und so weiter). Die erste ist der beste Vorschlag.
     func twins(of light: Bulb) -> [Bulb] {
+        guard linked(to: light) == nil else { return [] }
         let name = light.name.trimmingCharacters(in: .whitespaces)
-        if let match = goveeBulbs.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) { return [match] }
+        let free = goveeOnlyBulbs
+        if let match = free.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) { return [match] }
         guard let model = light.model?.trimmingCharacters(in: .whitespaces), !model.isEmpty else { return [] }
-        let sameModel = goveeBulbs.filter { $0.sku.caseInsensitiveCompare(model) == .orderedSame }
-        let known = homeKitLights.filter { $0.model?.caseInsensitiveCompare(model) == .orderedSame && $0.id != light.id }.count + 1
-        return sameModel.count == 1 || known >= sameModel.count ? sameModel : []
+        return free.filter { $0.sku.caseInsensitiveCompare(model) == .orderedSame }
+    }
+
+    /// Die Govee-Birne, die schon mit dieser Lampe aus Apple Home verknüpft ist.
+    func linked(to light: Bulb) -> Bulb? {
+        guard let service = light.homeKitLink?.service else { return nil }
+        return linkedBulbs.first { $0.homeKit?.service == service }
+    }
+
+    /// Verknüpft eine Govee-Birne mit derselben Lampe in Apple Home. Die Govee-Birne bleibt die Birne in Lumi,
+    /// bekommt aber Apple Homes Kennung und Namen dazu. Eine Verknüpfung mit derselben Lampe anderswo wird gelöst.
+    mutating func link(goveeID: String, to light: Bulb) {
+        guard let link = light.homeKitLink, let index = bulbs.firstIndex(where: { $0.id == goveeID && !$0.isHomeKit }) else { return }
+        for other in bulbs.indices where bulbs[other].homeKit?.service == link.service { bulbs[other].homeKit = nil }
+        bulbs[index].homeKit = link
+        // War die Lampe aus Apple Home schon für sich in Lumi, ist sie jetzt doppelt.
+        if let standalone = bulbs.first(where: { $0.isHomeKit && $0.homeKitID == link.service }),
+           let lamp = lamps.first(where: { $0.bulbIDs == [standalone.id] }) {
+            removeHomeKit(lamp)
+        }
+    }
+
+    mutating func unlink(goveeID: String) {
+        guard let index = bulbs.firstIndex(where: { $0.id == goveeID }) else { return }
+        bulbs[index].homeKit = nil
     }
 
     /// Blendet Govee-Birnen aus, etwa den Zwilling einer Lampe aus Apple Home. Ihre Leuchte verschwindet mit.

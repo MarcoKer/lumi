@@ -50,12 +50,15 @@ Helligkeit, Farbe, Weißton, in Räumen, Stimmungen, Widget und Siri. Die Befehl
 HomePod), die Lampe reagiert sofort und folgt auch dem Regler. Schaltet jemand sie in der Home-App, per Siri oder am Schalter,
 zeigt Lumi das binnen Sekunden, solange die App offen ist.
 
-- Ist dieselbe Birne auch im Govee-Konto, erkennt Lumi den Zwilling am Namen oder am Modell (sobald so viele Lampen dieses
-  Modells aus Apple Home da sind, wie Govee Birnen davon hat) und blendet die Govee-Fassung aus, damit nichts doppelt
-  auftaucht. Unter Lampen > „Ausgeblendete Govee-Birnen“ holst du sie zurück; in einer Govee-Lampe gibt es dafür „Bei Govee
-  ausblenden“.
+- **Verknüpfen statt doppelt:** Ist dieselbe Birne schon über Govee in Lumi, verknüpfe sie in der Liste mit ihrer Govee-Birne
+  (Lumi schlägt sie am Namen oder Modell vor, mit „Blinken“ findest du die richtige). Dann schaltet und hört Lumi die Birne über
+  Apple Home, und Govee bleibt für das, was nur Govee kann: Aufwachlicht und Einschlaf-Timer im Hintergrund, Abschnitte der
+  Stehlampen, Effekte und das Widget. Antwortet Apple Home einmal nicht, springt Govee ein. Im Lampen-Editor lässt sich die
+  Verknüpfung wieder lösen. Wer die Govee-Fassung lieber ganz loswerden will, nimmt „Bei Govee ausblenden“; unter Lampen >
+  „Ausgeblendete Govee-Birnen“ kommt sie zurück.
 - Heißen mehrere Lampen in Apple Home gleich („Govee Smart Bulb“), zählt Lumi die Leuchten durch, und „Blinken“ in der Liste
-  zeigt, welche gemeint ist. Eigene Namen in der Home-App helfen Siri und dem zweiten iPhone, das Lampen am Namen wiederfindet.
+  zeigt, welche gemeint ist. Eigene Namen in der Home-App helfen Siri und dem zweiten iPhone, das Lampen am Namen wiederfindet;
+  Lumi übernimmt Umbenennungen aus der Home-App.
 - Einschlaf-Timer und Aufwachlicht lassen Lampen aus Apple Home aus: iOS schickt deren Befehle über die Govee-Cloud, wenn Lumi
   nicht läuft, und Apple Home erreicht nur die laufende App. Ist Lumi offen, gehen sie am Ende eines Timers trotzdem mit aus.
   Für Zeitpläne nimm die Automationen der Home-App.
