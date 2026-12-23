@@ -285,7 +285,7 @@ struct RoomsEditor: View {
                 .onMove { from, to in model.update { $0.rooms.move(fromOffsets: from, toOffset: to) } }
                 Button("Raum hinzufügen", systemImage: "plus") { editedRoom = Room(name: "") }
             } footer: {
-                Text("Die Reihenfolge gilt auch im Widget. Das mittlere zeigt die ersten sechs Räume, das große acht.")
+                Text("Die Reihenfolge gilt auch im Widget. Klein und mittel zeigen die ersten vier Räume, das große acht.")
             }
         }
         .navigationTitle("Räume")
