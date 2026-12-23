@@ -4,7 +4,7 @@ import SwiftUI
 struct PlugPicker: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var plugs: [HomeKitPlugs.Plug]?
+    @State private var plugs: [AppleHome.Device]?
     @State private var problem: String?
 
     var body: some View {
@@ -58,7 +58,7 @@ struct PlugPicker: View {
         problem = nil
         plugs = nil
         do {
-            plugs = try await HomeKitPlugs.shared.available()
+            plugs = try await AppleHome.shared.devices(lights: false)
         } catch is CancellationError {
         } catch {
             problem = error.localizedDescription
@@ -111,7 +111,7 @@ struct PlugEditor: View {
                 }
                 Section {
                     Button("Aus Lumi entfernen", role: .destructive) {
-                        model.update { $0.removePlug(lamp) }
+                        model.update { $0.removeHomeKit(lamp) }
                         dismiss()
                     }
                 } footer: {

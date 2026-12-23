@@ -17,7 +17,9 @@ final class AppModel {
     private var liveTask: Task<Void, Never>?
     private(set) var wakeUp: WakeUpAlarm
     /// Stand des Zeitplans für die Steckdose bei der Home-Zentrale.
-    private(set) var plugHub: HomeKitPlugs.HubState?
+    private(set) var plugHub: AppleHome.HubState?
+    /// Wartet darauf, eine Meldung aus Apple Home zu übernehmen, die gerade vom Ziehen am Regler überholt würde.
+    private var homeKitAdoptTask: Task<Void, Never>?
     private(set) var plugProblem: String?
     /// Was beim Probelauf des Aufwachlichts zu beachten ist, etwa Lampen, die gerade offline sind.
     private(set) var trialNote: String?
@@ -67,6 +69,10 @@ final class AppModel {
         }
         NotificationCenter.default.addObserver(forName: .lumiTimersChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.timers = HomeStore.shared.loadTimers() }
+        }
+        // Jemand hat in der Home-App, per Siri oder am Schalter etwas geändert: Regler und Farben gehen mit.
+        NotificationCenter.default.addObserver(forName: .lumiHomeKitChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.adoptHomeKitChange() }
         }
     }
 
@@ -126,7 +132,9 @@ final class AppModel {
                 return
             }
             lastBulbReload = .now
-            if bulbs != config.lights { update { $0.merge(bulbs: bulbs) } }
+            var merged = config
+            merged.merge(bulbs: bulbs)
+            if merged != config { update { $0 = merged } }
             if !silently { await refreshStates() }
         } catch {
             if !silently { show(error) }
@@ -250,8 +258,8 @@ final class AppModel {
     func refreshStates(silently: Bool = false) async {
         do {
             let controller = try currentController()
-            refreshPlugs(with: controller)
-            adopt(try await controller.refreshStates(of: config.lights))
+            refreshHomeKit(with: controller)
+            adopt(try await controller.refreshStates(of: config.goveeBulbs))
             countLocalBulbs()
             WatchSync.shared.push()
             reloadWidgets()
@@ -277,22 +285,56 @@ final class AppModel {
     private func pollLocalStates() async {
         // Nicht, während hier selbst geschaltet oder ein Regler bewegt wird.
         guard openCommands == 0, Date.now.timeIntervalSince(lastPreview) > 1, let controller = try? currentController() else { return }
-        let local = config.lights.filter(GoveeLAN.shared.canReach)
+        let local = config.goveeBulbs.filter(GoveeLAN.shared.canReach)
         guard !local.isEmpty, let fresh = try? await controller.refreshStates(of: local, localOnly: true) else { return }
         adopt(fresh)
     }
 
-    /// Getrennt von den Lampen, damit sie nicht auf Apple Home warten.
-    private func refreshPlugs(with controller: LightController) {
-        let plugs = config.plugs
-        guard !plugs.isEmpty else { return }
-        Task { if let fresh = try? await controller.refreshStates(of: plugs) { adopt(fresh) } }
+    /// Getrennt von den Govee-Lampen, damit die nicht auf Apple Home warten. Danach hört Lumi auf Änderungen von dort.
+    private func refreshHomeKit(with controller: LightController) {
+        let devices = config.homeKitBulbs
+        guard !devices.isEmpty else { return }
+        Task {
+            if let fresh = try? await controller.refreshStates(of: devices) {
+                adopt(fresh)
+                reloadWidgets()
+            }
+            await AppleHome.shared.watch(devices)
+        }
     }
 
-    func add(_ plug: HomeKitPlugs.Plug) {
-        let room = config.rooms.first { $0.name.localizedCaseInsensitiveCompare(plug.roomName ?? "") == .orderedSame }
-        update { $0.add(plug: plug.bulb, to: room?.id) }
-        if let controller = try? currentController() { refreshPlugs(with: controller) }
+    /// Apple Home hat eine Änderung gemeldet, der Speicher ist schon aktuell. Während hier gezogen oder geschaltet wird,
+    /// wartet die Anzeige kurz, sonst springt der Regler zu dem Wert zurück, den die Lampe gerade erst bestätigt.
+    private func adoptHomeKitChange() {
+        homeKitAdoptTask?.cancel()
+        guard openCommands == 0, Date.now.timeIntervalSince(lastPreview) > 1 else {
+            homeKitAdoptTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(1200))
+                guard !Task.isCancelled else { return }
+                self?.adoptHomeKitChange()
+            }
+            return
+        }
+        adopt(store.loadStates())
+        reloadWidgets()
+    }
+
+    /// Übernimmt eine Steckdose oder Lampe aus Apple Home. Gibt es dieselbe Birne auch bei Govee, wird die ausgeblendet.
+    func add(_ device: AppleHome.Device) {
+        let room = config.rooms.first { $0.name.localizedCaseInsensitiveCompare(device.roomName ?? "") == .orderedSame }
+        let twin = device.bulb.isHomeKitLight ? config.twin(named: device.bulb.name, model: device.model) : nil
+        update { config in
+            if device.bulb.isPlug {
+                config.add(plug: device.bulb, to: room?.id)
+            } else {
+                // Die Lampe aus Apple Home erbt den Raum ihres Zwillings, wenn Apple Home keinen passenden nennt.
+                let twinRoom = twin.flatMap { twin in config.lamps.first { $0.bulbIDs.contains(twin.id) }?.roomID }
+                config.add(light: device.bulb, to: room?.id ?? twinRoom)
+                if let twin { config.hide(bulbIDs: [twin.id]) }
+            }
+        }
+        if let twin { showNotice("„\(twin.name)“ aus der Govee-Liste ausgeblendet, die Lampe läuft jetzt über Apple Home.", symbol: "eye.slash") }
+        if let controller = try? currentController() { refreshHomeKit(with: controller) }
     }
 
     /// Zeigt an, was außerhalb der Oberfläche geschaltet wurde, etwa per Satz.
@@ -449,9 +491,9 @@ final class AppModel {
 
     private func applyPlugSchedule() async {
         let plan = PlugPlan.make(for: wakeUp, config: config)
-        guard plan != nil || HomeKitPlugs.hasStoredPlan else { return }
+        guard plan != nil || AppleHome.hasStoredPlan else { return }
         do {
-            plugHub = try await HomeKitPlugs.shared.apply(plan)
+            plugHub = try await AppleHome.shared.apply(plan)
             plugProblem = nil
         } catch {
             plugProblem = error.localizedDescription
@@ -470,10 +512,14 @@ final class AppModel {
             do {
                 try await WakeUpScheduler.trial(target: target)
                 // Sonst passiert zehn Sekunden lang sichtbar nichts, und bei offline Lampen gar nichts.
-                let bulbs = config.lights(for: target)
+                let bulbs = config.backgroundLights(for: target)
                 let offline = bulbs.filter { states[$0.id]?.isOnline == false }.count
                 let place = config.name(of: target)
-                if offline == bulbs.count {
+                let skipped = config.lights(for: target).count - bulbs.count
+                if skipped > 0 {
+                    trialNote = "\(skipped) Lampen aus Apple Home machen beim Aufwachlicht nicht mit."
+                    showNotice("Probelauf: „\(place)“ wird in 10 Sekunden 2 Minuten lang hell, ohne die Lampen aus Apple Home.", symbol: "sunrise")
+                } else if offline == bulbs.count {
                     trialNote = "„\(place)“ ist gerade nicht erreichbar, die Befehle kommen so nicht an."
                     showNotice("Probelauf geplant, aber „\(place)“ ist gerade nicht erreichbar. Die Befehle kommen so nicht an.")
                 } else if offline > 0 {
@@ -543,12 +589,12 @@ final class AppModel {
 
     /// Sucht nur, wenn eine Lampe im WLAN fehlt, und nicht bei jedem Öffnen.
     private func searchIfNeeded() async {
-        guard !config.isDemo, localBulbs < config.lights.count, Date.now.timeIntervalSince(lastSearch) > 300 else { return }
+        guard !config.isDemo, localBulbs < config.goveeBulbs.count, Date.now.timeIntervalSince(lastSearch) > 300 else { return }
         await discoverLocal()
     }
 
     private func countLocalBulbs() {
-        let count = config.lights.filter(GoveeLAN.shared.canReach).count
+        let count = config.goveeBulbs.filter(GoveeLAN.shared.canReach).count
         if localBulbs != count { localBulbs = count }
     }
 

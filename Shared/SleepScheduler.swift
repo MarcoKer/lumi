@@ -25,6 +25,8 @@ enum SleepScheduler {
             let config = store.loadConfig(), target = config.resolve(target)
             let start = Date.now
             let timer = SleepTimer(targetID: target.id, start: start, end: start.addingTimeInterval(duration))
+            // Lampen aus Apple Home erreicht iOS ohne Lumi nicht. Besteht der Raum nur daraus, gibt es keinen Verlauf.
+            if config.backgroundLights(for: target).isEmpty, !config.lights(for: target).isEmpty { throw LightError.homeKitNoFade }
             await discard(target, store: store)
             store.clearResume()
             guard try await schedule(timer, store: store, apiKey: apiKey, isForeground: isForeground) else { throw LightError.alreadyOff }
@@ -52,7 +54,7 @@ enum SleepScheduler {
             let config = store.loadConfig()
             for timer in store.loadTimers() where timer.end.timeIntervalSinceNow > 5 {
                 guard let target = LightTarget(id: timer.targetID),
-                      config.lights(for: target).contains(where: { bulbIDs.contains($0.id) }) else { continue }
+                      config.backgroundLights(for: target).contains(where: { bulbIDs.contains($0.id) }) else { continue }
                 await cancelTasks(of: target)
                 if try await !schedule(timer, store: store, apiKey: apiKey, isForeground: isForeground) { await discard(target, store: store) }
             }
@@ -65,7 +67,7 @@ enum SleepScheduler {
         let plans = store.loadBackgroundPlans(), config = store.loadConfig()
         let targets = store.loadTimers().filter { plans.contains($0.targetID) }.compactMap { LightTarget(id: $0.targetID) }
         guard !targets.isEmpty else { return }
-        await refit(Set(targets.flatMap(config.lights(for:)).map(\.id)), store: store)
+        await refit(Set(targets.flatMap(config.backgroundLights(for:)).map(\.id)), store: store)
     }
 
     /// Übergibt den Verlauf bis zum Ende des Timers an iOS.
@@ -73,7 +75,7 @@ enum SleepScheduler {
     private static func schedule(_ timer: SleepTimer, store: HomeStore, apiKey: String?, isForeground: Bool) async throws -> Bool {
         guard let target = LightTarget(id: timer.targetID) else { return false }
         let config = store.loadConfig(), states = store.loadStates(), start = Date.now
-        let bulbs = config.lights(for: target)
+        let bulbs = config.backgroundLights(for: target)
         let steps = Fade.sunset(for: bulbs, states: states, duration: timer.end.timeIntervalSince(start))
         guard !steps.isEmpty else { return false }
         // Danach hat die Lampe nur noch 1 Prozent im Kopf. Beim nächsten Einschalten soll sie wieder normal leuchten.

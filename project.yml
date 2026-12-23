@@ -39,7 +39,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LumiAppGroup: group.$(LUMI_BUNDLE_ID)
         NSSupportsLiveActivities: true
-        NSHomeKitUsageDescription: Lumi schaltet eure Steckdosen aus Apple Home.
+        NSHomeKitUsageDescription: Lumi schaltet eure Lampen und Steckdosen aus Apple Home und zeigt, was dort gerade leuchtet.
         NSLocalNetworkUsageDescription: Lumi steuert eure Govee-Lampen direkt im WLAN, das geht viel schneller als über das Internet.
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

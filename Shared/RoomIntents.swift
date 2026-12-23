@@ -152,17 +152,18 @@ struct RoomActionIntent: AppIntent {
     }
 }
 
-/// Knopf im Widget, der während eines Verlaufs die passende Fassung des Befehls nimmt.
+/// Knopf im Widget, der die passende Fassung des Befehls nimmt: direkt im Widget oder in der App, wenn ein Verlauf
+/// angehalten werden muss oder etwas aus Apple Home dabei ist.
 struct RoomIntentButton<Label: View>: View {
     let targetID: String
     var turnOn = false
     /// Ohne Aktion schaltet der Knopf nur an oder aus.
     var action: LightAction?
-    let isFading: Bool
+    let runsInApp: Bool
     @ViewBuilder let label: Label
 
     var body: some View {
-        switch (action, isFading) {
+        switch (action, runsInApp) {
         case (let action?, false): Button(intent: RoomActionIntent(targetID: targetID, action: action)) { label }
         case (let action?, true): Button(intent: InterruptingRoomActionIntent(targetID: targetID, action: action)) { label }
         case (nil, false): Button(intent: SetRoomPowerIntent(targetID: targetID, turnOn: turnOn)) { label }

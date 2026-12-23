@@ -7,6 +7,8 @@ import Foundation
 /// Jeder Schritt: `{"bulb": "<Name oder ID>", "delay": 2, "power": true, "brightness": 20, "kelvin": 2700,
 /// "rgb": 16711680, "segments": [0, 1], "segmentBrightness": 0, "capability": {…roh wie bei Govee…}}`.
 /// Mit `segments` gilt `rgb` je Abschnitt, ohne `segments` für die ganze Lampe.
+/// Apple Home: `{"home": "list"}` zählt auf, was dort hängt, `{"home": "add", "bulb": "<Name>"}` nimmt eine Lampe
+/// in Lumi auf. Eine Birne aus Apple Home bekommt `power`, `brightness`, `kelvin` und `rgb` über HomeKit.
 enum DebugCommands {
     static var url: URL { HomeStore.shared.directory.appending(path: "Library/Caches/debug-commands.json") }
 
@@ -17,11 +19,15 @@ enum DebugCommands {
         guard let steps = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else {
             return GoveeLog.note("Debug: Datei nicht lesbar")
         }
-        let config = HomeStore.shared.loadConfig()
+        var config = HomeStore.shared.loadConfig()
         let client = GoveeClient(apiKey: key)
         GoveeLog.note("Debug: \(steps.count) Schritte")
         for (index, step) in steps.enumerated() {
             if let delay = step["delay"] as? Double, delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            if let home = step["home"] as? String {
+                await runHome(home, step: step, index: index, config: &config)
+                continue
+            }
             if step["trial"] as? Bool == true {
                 let alarm = HomeStore.shared.loadWakeUp()
                 let target = alarm.targetID.flatMap(LightTarget.init(id:)) ?? config.heartTarget
@@ -34,8 +40,15 @@ enum DebugCommands {
                 continue
             }
             let name = step["bulb"] as? String ?? ""
-            guard let bulb = config.bulbs.first(where: { $0.id == name || $0.name == name }) else {
+            // Mit `"homekit": true` darf die Lampe auch nur in Apple Home stehen, ohne in Lumi aufgenommen zu sein.
+            let fromHome = step["homekit"] as? Bool == true
+                ? try? await AppleHome.shared.devices(lights: true).first { $0.bulb.name == name || $0.bulb.homeKitID == name }?.bulb : nil
+            guard let bulb = config.bulbs.first(where: { $0.id == name || $0.name == name }) ?? fromHome else {
                 GoveeLog.note("Debug \(index + 1): Lampe „\(name)“ unbekannt")
+                continue
+            }
+            if bulb.isHomeKit {
+                await runHomeKit(step, on: bulb, index: index)
                 continue
             }
             if step["state"] as? Bool == true {
@@ -57,6 +70,64 @@ enum DebugCommands {
         }
         GoveeLog.note("Debug: fertig")
         GoveeLog.flush()
+    }
+
+    // MARK: Apple Home
+
+    private static func runHome(_ action: String, step: [String: Any], index: Int, config: inout HomeConfig) async {
+        switch action {
+        case "list":
+            do {
+                let lights = try await AppleHome.shared.devices(lights: true)
+                let plugs = try await AppleHome.shared.devices(lights: false)
+                for device in lights + plugs {
+                    let bulb = device.bulb
+                    GoveeLog.note("Debug \(index + 1) Apple Home: „\(bulb.name)“ \(bulb.isPlug ? "Steckdose" : "Lampe") \(bulb.homeKitID) Raum \(device.roomName ?? "-") Modell \(device.model ?? "-") Helligkeit \(bulb.supportsBrightness) Farbe \(bulb.supportsColor) Kelvin \(bulb.kelvinMin.map(String.init) ?? "-")–\(bulb.kelvinMax.map(String.init) ?? "-")")
+                }
+            } catch {
+                GoveeLog.note("Debug \(index + 1) Apple Home: \(error.localizedDescription)")
+            }
+        case "add":
+            let name = step["bulb"] as? String ?? ""
+            do {
+                guard let device = try await AppleHome.shared.devices(lights: true).first(where: { $0.bulb.name == name || $0.bulb.homeKitID == name }) else {
+                    return GoveeLog.note("Debug \(index + 1) Apple Home: Lampe „\(name)“ nicht gefunden")
+                }
+                let twin = config.twin(named: device.bulb.name, model: device.model)
+                config.add(light: device.bulb, to: nil)
+                if let twin { config.hide(bulbIDs: [twin.id]) }
+                HomeStore.shared.save(config)
+                GoveeLog.note("Debug \(index + 1) Apple Home: „\(name)“ aufgenommen\(twin.map { ", Zwilling „\($0.name)“ ausgeblendet" } ?? "")")
+            } catch {
+                GoveeLog.note("Debug \(index + 1) Apple Home: \(error.localizedDescription)")
+            }
+        default:
+            GoveeLog.note("Debug \(index + 1) Apple Home: „\(action)“ unbekannt")
+        }
+    }
+
+    private static func runHomeKit(_ step: [String: Any], on bulb: Bulb, index: Int) async {
+        var commands: [BulbCommand] = []
+        if let on = step["power"] as? Bool { commands.append(.power(on)) }
+        if let value = step["kelvin"] as? Int { commands.append(.kelvin(value)) }
+        if let value = step["rgb"] as? Int { commands.append(.rgb(value)) }
+        if let value = step["brightness"] as? Int { commands.append(.brightness(value)) }
+        for command in commands {
+            do {
+                try await AppleHome.shared.send(command, to: bulb)
+                GoveeLog.note("Debug \(index + 1) HomeKit ok: \(command)")
+            } catch {
+                GoveeLog.note("Debug \(index + 1) HomeKit Fehler: \(command) → \(error.localizedDescription)")
+            }
+        }
+        if step["state"] as? Bool == true {
+            do {
+                let state = try await AppleHome.shared.state(of: bulb)
+                GoveeLog.note("Debug \(index + 1) HomeKit Zustand: an \(state.isOn.map(String.init) ?? "?"), Helligkeit \(state.brightness.map(String.init) ?? "?"), Farbe \(state.rgb.map { String(format: "%06X", $0) } ?? "-"), Kelvin \(state.kelvin.map(String.init) ?? "-"), erreichbar \(state.isOnline.map(String.init) ?? "?")")
+            } catch {
+                GoveeLog.note("Debug \(index + 1) HomeKit Zustand: \(error.localizedDescription)")
+            }
+        }
     }
 
     private static func capabilities(of step: [String: Any]) -> [[String: Any]] {

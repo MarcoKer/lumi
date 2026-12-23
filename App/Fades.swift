@@ -27,7 +27,7 @@ enum Fades {
         let store = controller.store, config = store.loadConfig()
         let off = config.bulbs.filter { bulbIDs.contains($0.id) && store.loadStates()[$0.id]?.isOn == false }
         // Lumi hat die einzelnen Schritte nicht mitbekommen. Ohne echte Helligkeit spränge das Licht wieder hoch.
-        let fading = store.loadTimers().compactMap { LightTarget(id: $0.targetID) }.flatMap(config.lights(for:))
+        let fading = store.loadTimers().compactMap { LightTarget(id: $0.targetID) }.flatMap(config.backgroundLights(for:))
         let others = fading.filter { bulb in !off.contains { $0.id == bulb.id } }
         if !others.isEmpty { _ = try? await controller.refreshStates(of: others) }
         await SleepScheduler.refit(bulbIDs, store: store, isForeground: await isAppOpen())

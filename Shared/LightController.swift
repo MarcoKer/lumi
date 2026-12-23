@@ -212,7 +212,14 @@ struct LightController: Sendable {
 
     var transport: LightQueue.Transport {
         LightQueue.Transport(
-            local: { [lan] commands, bulb, verify in
+            local: { [lan, backend] commands, bulb, verify in
+                if bulb.isHomeKit {
+                    // Apple Home ist selbst der schnelle Weg ohne Tageslimit. Beim Ziehen am Regler gehen die Zwischenwerte
+                    // gleich raus; was ankommen muss, läuft unten mit Fehlermeldung.
+                    guard !verify, backend.handlesHomeKit else { return commands }
+                    for command in commands { try? await backend.send(command, to: bulb) }
+                    return []
+                }
                 guard let lan else { return commands }
                 let possible = commands.filter { GoveeLAN.message(for: $0) != nil }
                 return await lan.send(possible, to: bulb, verify: verify) ? commands.filter { !possible.contains($0) } : commands
@@ -240,11 +247,12 @@ struct LightController: Sendable {
         )
     }
 
-    /// Während des Ziehens: nur an lokal erreichbare Lampen, ohne Bestätigung und ohne Cloud.
+    /// Während des Ziehens: nur an lokal erreichbare Lampen und an Apple Home, ohne Bestätigung und ohne Cloud.
     func preview(_ plan: LightPlan) {
-        guard let lan else { return }
         let transport = transport
-        for step in plan.steps where lan.canReach(step.bulb) { queue.preview(step.commands, to: step.bulb, via: transport) }
+        for step in plan.steps where (step.bulb.isHomeKit && backend.handlesHomeKit) || lan?.canReach(step.bulb) == true {
+            queue.preview(step.commands, to: step.bulb, via: transport)
+        }
     }
 
     /// Fragt den echten Zustand ab, erst im WLAN, sonst über die Cloud.
@@ -255,6 +263,8 @@ struct LightController: Sendable {
         let started = Date.now
         var fresh: [String: BulbState] = [:]
         var firstError: Error?
+        // Was aus Apple Home kommt, kennt nur die App. Das Widget nimmt den gespeicherten Stand.
+        let bulbs = backend.handlesHomeKit ? bulbs : bulbs.filter { !$0.isHomeKit }
         let localCount = bulbs.filter { lan?.canReach($0) == true }.count
         await withTaskGroup(of: (String, BulbState?, (any Error)?).self) { group in
             // Während ein Herz oder ein Befehl läuft, meldet die Birne nur einen Zwischenstand.
@@ -311,8 +321,13 @@ struct LightController: Sendable {
             let bulbs = config.lights(for: target)
             states = (try? await refreshStates(of: bulbs)) ?? states
         }
-        let plan = try LightPlanner.plan(action, target: target, config: config, states: states, resume: store.loadResume())
+        var plan = try LightPlanner.plan(action, target: target, config: config, states: states, resume: store.loadResume())
         guard !plan.steps.isEmpty else { throw LightError.unsupported }
+        if !backend.handlesHomeKit {
+            // Im Widget bleibt Apple Home außen vor. Die Govee-Lampen im Raum schalten trotzdem.
+            plan.steps.removeAll { $0.bulb.isHomeKit }
+            guard !plan.steps.isEmpty else { throw LightError.homeKitNeedsApp }
+        }
         store.noteMood(action, for: target, bulbIDs: Set(plan.steps.map(\.bulb.id)), config: config)
         #if LUMI_APP
         // Wer selbst schaltet, hat Vorrang vor Einschlafen und Aufwachen.

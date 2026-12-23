@@ -107,13 +107,20 @@ struct RoomTile: Identifiable {
     let summary: LightSummary
     /// Einschlafen oder Aufwachen läuft gerade.
     let isFading: Bool
+    /// Etwas aus Apple Home ist dabei, das nur die App schalten kann.
+    let needsApp: Bool
     var id: String { room.id }
+
+    /// Der Knopf muss durch die App laufen: Nur sie hält einen Verlauf an und erreicht Apple Home.
+    var runsInApp: Bool { isFading || needsApp }
 
     init(room: RoomEntity, config: HomeConfig, states: [String: BulbState], fading: Set<String> = []) {
         self.room = room
-        let lamps = LightTarget(id: room.id).map(config.lamps(for:)) ?? []
+        let target = LightTarget(id: room.id)
+        let lamps = target.map(config.lamps(for:)) ?? []
         summary = LightSummary(lamps: lamps, states: states)
         isFading = lamps.contains { !fading.isDisjoint(with: $0.bulbIDs) }
+        needsApp = target.map(config.needsApp(for:)) ?? false
     }
 }
 
@@ -122,7 +129,8 @@ enum WidgetData {
     static func freshTiles() async -> [RoomTile] {
         let store = HomeStore.shared
         let config = store.loadConfig()
-        let stale = config.bulbs.filter {
+        // Apple Home erreicht das Widget nicht, da bleibt der Stand, den die App zuletzt gehört hat.
+        let stale = config.goveeBulbs.filter {
             (store.loadStates()[$0.id]?.updatedAt ?? .distantPast).timeIntervalSinceNow < -300
         }
         if !stale.isEmpty, var controller = try? LightController.current() {
@@ -137,7 +145,7 @@ enum WidgetData {
         let store = HomeStore.shared
         let config = store.loadConfig(), states = store.states(at: date)
         guard !config.lamps.isEmpty else { return [] }
-        let asleep = store.loadTimers().filter { $0.end > date }.compactMap { LightTarget(id: $0.targetID) }.flatMap(config.lights(for:))
+        let asleep = store.loadTimers().filter { $0.end > date }.compactMap { LightTarget(id: $0.targetID) }.flatMap(config.backgroundLights(for:))
         let fading = Set(asleep.map(\.id)).union(WakeUpScheduler.bulbIDs(risingAt: date))
         return RoomEntity.available(in: config)
             .map { RoomTile(room: $0, config: config, states: states, fading: fading) }
@@ -259,7 +267,7 @@ struct RoomTileButton: View {
         let isOn = tile.summary.isOn
         let style = LightStyle(rgb: tile.summary.displayRGB)
         let isGlowing = isOn && renderingMode == .fullColor
-        RoomIntentButton(targetID: tile.room.id, turnOn: !isOn, isFading: tile.isFading) {
+        RoomIntentButton(targetID: tile.room.id, turnOn: !isOn, runsInApp: tile.runsInApp) {
             Group {
                 if isCompact {
                     VStack(alignment: .leading, spacing: 0) {
@@ -337,7 +345,7 @@ struct RoomSceneButton: View {
         if renderingMode == .fullColor {
             let isOn = tile.summary.isOn
             let config = HomeStore.shared.loadConfig()
-            RoomIntentButton(targetID: tile.room.id, turnOn: !isOn, isFading: tile.isFading) {
+            RoomIntentButton(targetID: tile.room.id, turnOn: !isOn, runsInApp: tile.runsInApp) {
                 RoomScene(
                     kind: .init(symbol: tile.room.symbol), lit: isOn ? 1 : 0, rgb: tile.summary.displayRGB,
                     scale: layout == .tall ? 0.78 : layout == .wide ? 0.6 : 0.68,
@@ -462,7 +470,7 @@ struct SingleRoomView: View {
     }
 
     private func button(_ action: LightAction, symbol: String, tile: RoomTile) -> some View {
-        RoomIntentButton(targetID: tile.id, action: action, isFading: tile.isFading) {
+        RoomIntentButton(targetID: tile.id, action: action, runsInApp: tile.runsInApp) {
             Image(systemName: symbol)
                 .font(.body.weight(.semibold))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -473,7 +481,7 @@ struct SingleRoomView: View {
     }
 
     private func swatch(_ action: LightAction, tile: RoomTile) -> some View {
-        RoomIntentButton(targetID: tile.id, action: action, isFading: tile.isFading) {
+        RoomIntentButton(targetID: tile.id, action: action, runsInApp: tile.runsInApp) {
             Capsule()
                 .fill(LightStyle(rgb: action.previewRGB).gradient)
                 .strokeBorder(.primary.opacity(0.08))

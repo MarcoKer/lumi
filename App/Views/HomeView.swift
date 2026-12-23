@@ -239,7 +239,7 @@ private struct RenameAlert: ViewModifier {
                 Button("Abbrechen", role: .cancel) {}
                 Button("Sichern") { model.update { $0.rename(lampID: lamp.id, to: name) } }
             } message: { lamp in
-                Text("So heißt sie dann in Lumi und bei Siri. In \(model.config.isPlug(lamp) ? "Apple Home" : "der Govee-App") bleibt der Name gleich.")
+                Text("So heißt sie dann in Lumi und bei Siri. In \(model.config.isHomeKit(lamp) ? "Apple Home" : "der Govee-App") bleibt der Name gleich.")
             }
     }
 }

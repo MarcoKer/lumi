@@ -39,15 +39,32 @@ Mit dem Apple Developer Program (kostenpflichtig) hält sie ein Jahr und lässt 
 Lampen umbenennen: lange auf ihre Kachel drücken oder die Lampe öffnen und den Stift oben rechts antippen. In der Govee-App
 bleibt der alte Name.
 
-## Steckdosen aus Apple Home
+## Lampen und Steckdosen aus Apple Home
 
-Steckdosen mit HomeKit (zum Beispiel Refoss oder Meross MSS210) kommen über Apple Home in die App: Einstellungen > Lampen >
-„Steckdose aus Apple Home“. Sie müssen vorher in der Home-App von Apple eingerichtet sein. Lumi bekommt sie nur mit eurer Erlaubnis.
+Alles, was schon in der Home-App von Apple hängt, kommt über Einstellungen > Lampen in die App: „Lampe aus Apple Home“ oder
+„Steckdose aus Apple Home“. Lumi bekommt es nur mit eurer Erlaubnis. Auf dem zweiten iPhone klappt es, wenn die Person in
+Apple Home zum selben Zuhause eingeladen ist.
+
+**Lampen** (etwa Govee-Birnen H14C0 und H14C1, die per Matter in Apple Home sind) benutzt Lumi wie jede Govee-Lampe: an und aus,
+Helligkeit, Farbe, Weißton, in Räumen, Stimmungen, Widget und Siri. Die Befehle gehen direkt an eure Home-Zentrale (Apple TV oder
+HomePod), die Lampe reagiert sofort und folgt auch dem Regler. Schaltet jemand sie in der Home-App, per Siri oder am Schalter,
+zeigt Lumi das binnen Sekunden, solange die App offen ist.
+
+- Ist dieselbe Birne auch im Govee-Konto, erkennt Lumi den Zwilling am Namen (oder am Modell, wenn es nur eine Birne dieses
+  Modells gibt) und blendet die Govee-Fassung aus, damit nichts doppelt auftaucht. Unter Lampen > „Ausgeblendete Govee-Birnen“
+  holst du sie zurück; in einer Govee-Lampe gibt es dafür „Bei Govee ausblenden“.
+- Einschlaf-Timer und Aufwachlicht lassen Lampen aus Apple Home aus: iOS schickt deren Befehle über die Govee-Cloud, wenn Lumi
+  nicht läuft, und Apple Home erreicht nur die laufende App. Ist Lumi offen, gehen sie am Ende eines Timers trotzdem mit aus.
+  Für Zeitpläne nimm die Automationen der Home-App.
+- Govee-Effekte gibt es für sie nicht, Apple Home kennt keine.
+- Im Widget schaltet Lumi Räume mit solchen Lampen über die App im Hintergrund, weil Apple HomeKit im Widget nicht zulässt.
+  Die Taste im Kontrollzentrum schaltet dort nur die Govee-Lampen. Auf der Uhr fehlen sie.
+
+**Steckdosen** (zum Beispiel Refoss oder Meross MSS210):
 
 - „Mit dem Raum schalten“ ist anfangs aus. Erst eingeschaltet geht sie bei „Raum aus“ und „Alles aus“ mit aus.
 - Einschlaf-Timer, Aufwachlicht und Herz lassen Steckdosen immer in Ruhe.
-- Im Widget und auf der Uhr fehlen sie, iOS lässt HomeKit im Widget nicht zu. Dafür gibt es das Widget der Home-App.
-- Auf dem zweiten iPhone klappt es, wenn die Person in Apple Home zum selben Zuhause eingeladen ist.
+- Im Widget und auf der Uhr fehlen sie. Dafür gibt es das Widget der Home-App.
 
 ## 4. Zweites iPhone
 
@@ -98,7 +115,8 @@ Versteht Lumi einen freien Satz nicht, fragt es Apples Sprachmodell auf dem iPho
 Ganz ohne „Licht“ und „Lumi“ („Hey Siri, Wohnzimmer rot“) gibt es zwei Wege:
 
 - **Apple Home:** Lampen mit Matter in der Home-App hinzufügen. Den Code zeigt die Govee-App in den Einstellungen der Lampe
-  unter „Matter“. Danach versteht Siri sie von selbst, und Lumi steuert sie weiter wie bisher.
+  unter „Matter“. Danach versteht Siri sie von selbst, und in Lumi nimmst du sie unter Lampen > „Lampe aus Apple Home“ auf,
+  siehe oben.
 - **Eigener Kurzbefehl:** in der Kurzbefehle-App die Aktion „Licht frei ansagen“ mit dem Satz „Wohnzimmer rot“ anlegen und den
   Kurzbefehl genauso nennen.
 
@@ -184,8 +202,9 @@ Das Xcode-Projekt entsteht aus `project.yml` (`xcodegen`). `Shared` enthält Gov
 Widget und Siri, `App` die Oberfläche, `Widgets` die Widgets, `Watch` die Uhr-App, `Tests` die Tests.
 
 Alle Befehle laufen durch `LightQueue`: pro Birne ist immer nur einer unterwegs, und der neueste gewinnt. `GoveeLAN` ist der
-schnelle Weg im WLAN, `GoveeClient` die Cloud,
-`HomeKitPlugs` die Steckdosen aus Apple Home. Aufwachlicht und Einschlaf-Timer übergeben ihre Befehle vorab an iOS.
+schnelle Weg im WLAN, `GoveeClient` die Cloud, `AppleHome` die Lampen und Steckdosen aus Apple Home (`HomeKitLight` rechnet
+zwischen Lumis Befehlen und HomeKits Farbton, Sättigung und Mired um und hört über `HMAccessoryDelegate` mit). Aufwachlicht und
+Einschlaf-Timer übergeben ihre Befehle vorab an iOS.
 
 ## Lizenz
 

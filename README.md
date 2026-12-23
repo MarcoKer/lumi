@@ -31,7 +31,11 @@ when the light goes on.
 - **Coffee before the alarm.** A smart plug from Apple Home switches on a few minutes before the wake-up light and off again later. The schedule lives on your Home hub, so it runs without the iPhone.
 - **Two iPhones.** Hand the setup over once by AirDrop; a shared iCloud Drive folder you pick in Settings then keeps rooms, names and moods in sync on both phones, no paid developer account needed. While the app is open it polls the lamps over Wi-Fi every few seconds, so sliders and colours follow what the other person does.
 - **Scenes and Govee effects.** Eight built-in moods that adapt to the room and to bright ceiling lights, plus the effects your lamps offer. Long-press any mood to decide per lamp what it does: off, its own colour and brightness, or the default. Your own moods ("dinner time") work the same way, so only the lamp over the table comes on. The room illustration joins in: the TV flickers on movie night, candles and fairy lights appear for "cozy", hearts rise for "romantic".
-- **HomeKit plugs.** Outlets from Apple Home can join a room.
+- **Apple Home lights and plugs.** Lamps that live in Apple Home, for example Govee bulbs paired through Matter, work like any Govee
+  lamp: on/off, brightness, colour and white tone, in rooms, moods, widgets and Siri. Commands go straight to the Home hub, and
+  Lumi listens to HomeKit notifications, so a change made in the Home app or by Siri shows up within seconds while the app is
+  open. A bulb that is also in the Govee account is recognised as a twin and hidden there. Outlets from Apple Home can join a room
+  as well.
 - **Playful details.** Snow in winter, a Christmas tree in December, a pet of your choice, and a heart button that makes a lamp
   pulse pink for someone you love.
 
@@ -65,6 +69,7 @@ The [German guide](README.de.md) covers everything in more detail, including Sir
 | [`Shared/GoveeLAN.swift`](Shared/GoveeLAN.swift) | Local control over UDP: discovery, confirmation, retries and fallback. |
 | [`Shared/GoveeClient.swift`](Shared/GoveeClient.swift) | Client for the official Govee cloud API. |
 | [`Shared/CommandParser.swift`](Shared/CommandParser.swift) | Turns spoken German into commands. |
+| [`App/AppleHome.swift`](App/AppleHome.swift) | Lamps and plugs from Apple Home: reads, writes and listens to HomeKit; [`Shared/HomeKitLight.swift`](Shared/HomeKitLight.swift) maps commands to hue, saturation and mired. |
 | [`Shared/Fade.swift`](Shared/Fade.swift) | The curves for falling asleep and waking up, matched to how the eye sees brightness. |
 | [`Shared/WakeUp.swift`](Shared/WakeUp.swift) | Plans sunrises as background transfers that iOS sends by itself. |
 | [`Shared/RoomScene.swift`](Shared/RoomScene.swift) | Draws the rooms and characters in code, without image files. |

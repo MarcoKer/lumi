@@ -155,7 +155,7 @@ private struct WakeUpSection: View {
         } header: {
             Text("Aufwachlicht")
         } footer: {
-            Text("Wird in kleinen Schritten gleichmäßig hell, in warmem Gelb wie bei „Alltag“. Eine Stehlampe mit Abschnitten macht den Anfang allein und füllt sich von unten nach oben, die anderen Leuchten kommen gegen Ende dazu, Birne für Birne. Schaltest du die Lampe selbst, endet der Verlauf. iOS schickt die Befehle, auch bei gesperrtem iPhone. Lumi dafür nicht im App-Umschalter wegwischen.")
+            Text("Wird in kleinen Schritten gleichmäßig hell, in warmem Gelb wie bei „Alltag“. Eine Stehlampe mit Abschnitten macht den Anfang allein und füllt sich von unten nach oben, die anderen Leuchten kommen gegen Ende dazu, Birne für Birne. Schaltest du die Lampe selbst, endet der Verlauf. iOS schickt die Befehle, auch bei gesperrtem iPhone. Lumi dafür nicht im App-Umschalter wegwischen. Lampen aus Apple Home machen nicht mit.")
         }
     }
 }
@@ -331,6 +331,7 @@ struct LampsEditor: View {
     @Environment(AppModel.self) private var model
     @State private var editedLamp: Lamp?
     @State private var isAddingPlug = false
+    @State private var isAddingLight = false
 
     var body: some View {
         List {
@@ -344,8 +345,7 @@ struct LampsEditor: View {
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Text(model.config.isPlug(lamp) ? "Steckdose" : lamp.bulbIDs.count == 1 ? "1 Birne" : "\(lamp.bulbIDs.count) Birnen")
-                                .foregroundStyle(.secondary)
+                            Text(Self.kind(of: lamp, in: model.config)).foregroundStyle(.secondary)
                         }
                     }
                     .tint(.primary)
@@ -354,9 +354,30 @@ struct LampsEditor: View {
                 Text("Tippe eine Lampe an, um sie umzubenennen oder weitere Birnen dazuzunehmen.")
             }
             Section {
+                Button("Lampe aus Apple Home", systemImage: "lightbulb.led.fill") { isAddingLight = true }
                 Button("Steckdose aus Apple Home", systemImage: "powerplug.fill") { isAddingPlug = true }
             } footer: {
-                Text("Für Steckdosen, die du schon in der Home-App von Apple hast. Im Widget schaltet Lumi nur Lampen, weil Apple Steckdosen dort nicht zulässt.")
+                Text("Für Lampen und Steckdosen, die du schon in der Home-App von Apple hast, etwa Govee-Birnen mit Matter. Sie reagieren sofort, und Lumi sieht, was die Home-App oder Siri schaltet. Im Widget schaltet Lumi sie über die App, weil Apple HomeKit dort nicht zulässt.")
+            }
+            if !model.config.hiddenBulbs.isEmpty {
+                Section {
+                    ForEach(model.config.hiddenBulbs) { bulb in
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(bulb.name)
+                                Text(bulb.sku).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Wieder zeigen") { model.update { $0.unhide(bulb) } }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                        }
+                    }
+                } header: {
+                    Text("Ausgeblendete Govee-Birnen")
+                } footer: {
+                    Text("Dieselben Birnen laufen über Apple Home. Hier tauchen sie nicht doppelt auf.")
+                }
             }
         }
         .navigationTitle("Lampen")
@@ -364,6 +385,14 @@ struct LampsEditor: View {
             if model.config.isPlug(lamp) { PlugEditor(lamp: lamp) } else { LampEditor(lamp: lamp) }
         }
         .sheet(isPresented: $isAddingPlug) { PlugPicker() }
+        .sheet(isPresented: $isAddingLight) { HomeLightPicker() }
+    }
+
+    /// „Steckdose“, „Apple Home“, „2 Birnen“
+    static func kind(of lamp: Lamp, in config: HomeConfig) -> String {
+        if config.isPlug(lamp) { return "Steckdose" }
+        let count = lamp.bulbIDs.count == 1 ? "1 Birne" : "\(lamp.bulbIDs.count) Birnen"
+        return config.isHomeKit(lamp) ? "\(count) · Apple Home" : count
     }
 }
 
@@ -399,6 +428,8 @@ private struct LampEditor: View {
                                 Text(bulb.name)
                                 if let other = owner(of: bulb) {
                                     Text("Jetzt in \(other.name)").font(.caption).foregroundStyle(.secondary)
+                                } else if bulb.isHomeKit {
+                                    Text("Apple Home").font(.caption).foregroundStyle(.secondary)
                                 }
                             }
                             Button("Blinken") { Task { await model.identify(bulb) } }
@@ -411,6 +442,25 @@ private struct LampEditor: View {
                     Text("Birnen in dieser Lampe")
                 } footer: {
                     Text("„Blinken“ schaltet die Birne kurz um, damit du siehst, welche es ist.")
+                }
+                if model.config.isHomeKit(lamp) {
+                    Section {
+                        Button("Aus Lumi entfernen", role: .destructive) {
+                            model.update { $0.removeHomeKit(lamp) }
+                            dismiss()
+                        }
+                    } footer: {
+                        Text("In Apple Home bleibt die Lampe erhalten.")
+                    }
+                } else if !model.config.homeKitLights.isEmpty, lamp.bulbIDs.allSatisfy({ id in model.config.goveeBulbs.contains { $0.id == id } }) {
+                    Section {
+                        Button("Bei Govee ausblenden") {
+                            model.update { $0.hide(bulbIDs: lamp.bulbIDs) }
+                            dismiss()
+                        }
+                    } footer: {
+                        Text("Wenn du dieselbe Birne schon als Lampe aus Apple Home hast. Unter „Ausgeblendete Govee-Birnen“ holst du sie zurück.")
+                    }
                 }
             }
             .navigationTitle(lamp.name)
@@ -499,7 +549,7 @@ private struct LocalControlRow: View {
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text("Schnell im WLAN: \(model.localBulbs) von \(model.config.lights.count)")
+                    Text("Schnell im WLAN: \(model.localBulbs) von \(model.config.goveeBulbs.count)")
                     if isSearching { Spacer(); ProgressView() }
                 }
                 Text("Lokal reagieren Lampen sofort statt nach 2 bis 3 Sekunden. Dafür in der Govee-App bei jeder Lampe „LAN-Steuerung“ einschalten, dann hier tippen.")

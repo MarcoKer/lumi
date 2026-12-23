@@ -108,7 +108,7 @@ struct HomeStore: Sendable {
         let config = loadConfig()
         for timer in (read(timersURL) ?? [SleepTimer]()) where timer.end <= date {
             guard let target = LightTarget(id: timer.targetID) else { continue }
-            for bulb in config.lights(for: target) where (states[bulb.id]?.updatedAt ?? .distantPast) < timer.end && states[bulb.id]?.isOn == true {
+            for bulb in config.backgroundLights(for: target) where (states[bulb.id]?.updatedAt ?? .distantPast) < timer.end && states[bulb.id]?.isOn == true {
                 states[bulb.id]?.isOn = false
                 if bulb.supportsBrightness { states[bulb.id]?.brightness = 1 }
                 states[bulb.id]?.updatedAt = timer.end

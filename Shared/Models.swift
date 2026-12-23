@@ -16,17 +16,32 @@ struct Bulb: Codable, Hashable, Identifiable, Sendable {
     /// Abschnitte, die sich nacheinander einschalten lassen.
     var fillsBySegments: Bool { (segments ?? 0) >= 5 }
 
-    private static let plugPrefix = "homekit:"
+    private static let homeKitPrefix = "homekit:"
+    private static let plugSKU = "HomeKit"
+    static let homeKitLightSKU = "Apple Home"
+
+    /// Aus Apple Home statt von Govee: eine Steckdose oder eine Lampe, etwa per Matter.
+    var isHomeKit: Bool { id.hasPrefix(Self.homeKitPrefix) }
 
     /// Steckdosen kennen nur an und aus.
-    var isPlug: Bool { id.hasPrefix(Self.plugPrefix) }
+    var isPlug: Bool { isHomeKit && sku == Self.plugSKU }
+
+    /// Eine Lampe aus Apple Home, die wie eine Govee-Birne leuchtet, dimmt und Farben annimmt.
+    var isHomeKitLight: Bool { isHomeKit && !isPlug }
 
     static func plug(id: String, name: String) -> Bulb {
-        Bulb(id: plugPrefix + id, sku: "HomeKit", name: name, supportsBrightness: false, supportsColor: false, kelvinMin: nil, kelvinMax: nil)
+        Bulb(id: homeKitPrefix + id, sku: plugSKU, name: name, supportsBrightness: false, supportsColor: false, kelvinMin: nil, kelvinMax: nil)
+    }
+
+    static func homeKitLight(
+        id: String, name: String, supportsBrightness: Bool, supportsColor: Bool, kelvinMin: Int?, kelvinMax: Int?
+    ) -> Bulb {
+        Bulb(id: homeKitPrefix + id, sku: homeKitLightSKU, name: name, supportsBrightness: supportsBrightness,
+             supportsColor: supportsColor, kelvinMin: kelvinMin, kelvinMax: kelvinMax)
     }
 
     /// Kennung in Apple Home.
-    var homeKitID: String { String(id.dropFirst(Self.plugPrefix.count)) }
+    var homeKitID: String { String(id.dropFirst(Self.homeKitPrefix.count)) }
 
     func clampKelvin(_ value: Int) -> Int {
         min(max(value, kelvinMin ?? 2700), kelvinMax ?? 6500)
@@ -121,6 +136,8 @@ struct HomeConfig: Codable, Hashable, Sendable {
     var heartTargetID: String?
     var anniversary: Date?
     var pet = Pet.cat
+    /// Govee-Birnen, die Lumi nicht mehr zeigt, weil dieselbe Birne über Apple Home läuft.
+    var hiddenBulbs: [Bulb] = []
 
     enum Pet: String, Codable, CaseIterable, Sendable {
         case cat, dog, none
@@ -155,11 +172,26 @@ struct HomeConfig: Codable, Hashable, Sendable {
         return .all
     }
 
-    /// Lampen ohne Steckdosen.
+    /// Lampen ohne Steckdosen, von Govee und aus Apple Home.
     var lights: [Bulb] { bulbs.filter { !$0.isPlug } }
     var plugs: [Bulb] { bulbs.filter(\.isPlug) }
+    /// Birnen aus dem Govee-Konto: die einzigen, die Govees Cloud und das WLAN erreichen.
+    var goveeBulbs: [Bulb] { bulbs.filter { !$0.isHomeKit } }
+    /// Alles aus Apple Home, Steckdosen und Lampen.
+    var homeKitBulbs: [Bulb] { bulbs.filter(\.isHomeKit) }
+    var homeKitLights: [Bulb] { bulbs.filter(\.isHomeKitLight) }
 
     func isPlug(_ lamp: Lamp) -> Bool { lamp.bulbIDs.contains { id in plugs.contains { $0.id == id } } }
+
+    /// Eine Leuchte, die nur aus Apple Home besteht.
+    func isHomeKit(_ lamp: Lamp) -> Bool {
+        !lamp.bulbIDs.isEmpty && lamp.bulbIDs.allSatisfy { id in homeKitBulbs.contains { $0.id == id } }
+    }
+
+    /// Ob im Ziel etwas aus Apple Home hängt. Das Widget kann es dann nicht selbst schalten und reicht an die App weiter.
+    func needsApp(for target: LightTarget) -> Bool {
+        lamps(for: target).flatMap(bulbs).contains(where: \.isHomeKit)
+    }
 
     /// Was gemeinsam schaltet. Steckdosen sind nur dabei, wenn das so eingestellt ist.
     func lamps(for target: LightTarget) -> [Lamp] {
@@ -186,11 +218,17 @@ struct HomeConfig: Codable, Hashable, Sendable {
         lamps(for: target).flatMap(bulbs).filter { !$0.isPlug }
     }
 
-    /// Die Birnen je Leuchte, Steckdosen ausgenommen. Leuchten ohne Birne fehlen.
+    /// Birnen, die iOS ohne Lumi schalten kann, über die Govee-Cloud: für Einschlaf-Timer und Aufwachlicht.
+    /// Lampen aus Apple Home fehlen, die erreicht Lumi nur, solange sie selbst läuft.
+    func backgroundLights(for target: LightTarget) -> [Bulb] {
+        lights(for: target).filter { !$0.isHomeKit }
+    }
+
+    /// Die Birnen je Leuchte fürs Aufwachlicht, Steckdosen und Apple Home ausgenommen. Leuchten ohne Birne fehlen.
     /// Hat jemand die echte Zahl der Abschnitte eingetragen, gilt sie statt der Angabe von Govee.
     func lightGroups(for target: LightTarget) -> [[Bulb]] {
         lamps(for: target).map { lamp in
-            bulbs(of: lamp).filter { !$0.isPlug }.map { bulb in
+            bulbs(of: lamp).filter { !$0.isPlug && !$0.isHomeKit }.map { bulb in
                 var bulb = bulb
                 if let count = lamp.segments, bulb.segments != nil { bulb.segments = count }
                 return bulb
@@ -221,9 +259,10 @@ struct HomeConfig: Codable, Hashable, Sendable {
     }
 
     /// Übernimmt die aktuelle Birnenliste. Neue Birnen werden eine eigene Lampe, verschwundene fliegen raus.
-    /// Steckdosen stehen nicht bei Govee und bleiben erhalten.
+    /// Was aus Apple Home kommt, steht nicht bei Govee und bleibt erhalten. Ausgeblendete Birnen bleiben draußen.
     mutating func merge(bulbs fresh: [Bulb]) {
-        let fresh = fresh + plugs.filter { plug in !fresh.contains { $0.id == plug.id } }
+        let fresh = fresh.filter { bulb in !hiddenBulbs.contains { $0.id == bulb.id } }
+            + homeKitBulbs.filter { known in !fresh.contains { $0.id == known.id } }
         bulbs = fresh
         let known = Set(fresh.map(\.id))
         for index in lamps.indices { lamps[index].bulbIDs.removeAll { !known.contains($0) } }
@@ -263,16 +302,59 @@ struct HomeConfig: Codable, Hashable, Sendable {
         lamps.append(Lamp(name: plug.name, bulbIDs: [plug.id], roomID: roomID, joinsRoom: false))
     }
 
-    mutating func removePlug(_ lamp: Lamp) {
-        bulbs.removeAll { $0.isPlug && lamp.bulbIDs.contains($0.id) }
+    /// Eine Lampe aus Apple Home wird eine eigene Leuchte und schaltet wie jede Lampe mit dem Raum.
+    mutating func add(light: Bulb, to roomID: UUID?) {
+        guard !bulbs.contains(where: { $0.id == light.id }) else { return }
+        bulbs.append(light)
+        lamps.append(Lamp(name: light.name, bulbIDs: [light.id], roomID: roomID))
+    }
+
+    /// Nimmt eine Steckdose oder Lampe aus Apple Home wieder aus Lumi heraus. In Apple Home bleibt sie.
+    mutating func removeHomeKit(_ lamp: Lamp) {
+        bulbs.removeAll { $0.isHomeKit && lamp.bulbIDs.contains($0.id) }
         merge(bulbs: bulbs)
     }
 
-    /// Fürs Widget und die Uhr: Apple lässt HomeKit dort nicht zu.
+    /// Dieselbe Birne, einmal bei Govee und einmal in Apple Home: erkannt am gleichen Namen, sonst am Modell,
+    /// wenn es bei Govee nur eine Birne dieses Modells gibt.
+    func twin(named name: String, model: String? = nil) -> Bulb? {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        if let match = goveeBulbs.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) { return match }
+        guard let model = model?.trimmingCharacters(in: .whitespaces), !model.isEmpty else { return nil }
+        let sameModel = goveeBulbs.filter { $0.sku.caseInsensitiveCompare(model) == .orderedSame }
+        return sameModel.count == 1 ? sameModel[0] : nil
+    }
+
+    /// Blendet Govee-Birnen aus, etwa den Zwilling einer Lampe aus Apple Home. Ihre Leuchte verschwindet mit.
+    mutating func hide(bulbIDs: some Sequence<String>) {
+        for id in bulbIDs {
+            guard let bulb = bulbs.first(where: { $0.id == id && !$0.isHomeKit }), !hiddenBulbs.contains(bulb) else { continue }
+            hiddenBulbs.append(bulb)
+        }
+        merge(bulbs: bulbs)
+    }
+
+    /// Holt eine ausgeblendete Birne als eigene Leuchte zurück.
+    mutating func unhide(_ bulb: Bulb) {
+        hiddenBulbs.removeAll { $0.id == bulb.id }
+        merge(bulbs: bulbs + [bulb])
+    }
+
+    /// Fürs Widget: Apple lässt HomeKit dort nicht zu. Lampen aus Apple Home bleiben zum Anzeigen, geschaltet werden
+    /// sie über die App, siehe `needsApp(for:)`.
     func withoutPlugs() -> HomeConfig {
         guard !plugs.isEmpty else { return self }
         var copy = self
         copy.bulbs = lights
+        copy.merge(bulbs: copy.bulbs)
+        return copy
+    }
+
+    /// Für die Uhr, die nur Govee erreicht.
+    func withoutHomeKit() -> HomeConfig {
+        guard !homeKitBulbs.isEmpty else { return self }
+        var copy = self
+        copy.bulbs = goveeBulbs
         copy.merge(bulbs: copy.bulbs)
         return copy
     }
@@ -299,6 +381,7 @@ extension HomeConfig {
         heartTargetID = try values.decodeIfPresent(String.self, forKey: .heartTargetID)
         anniversary = try values.decodeIfPresent(Date.self, forKey: .anniversary)
         pet = try values.decodeIfPresent(Pet.self, forKey: .pet) ?? .cat
+        hiddenBulbs = try values.decodeIfPresent([Bulb].self, forKey: .hiddenBulbs) ?? []
     }
 }
 

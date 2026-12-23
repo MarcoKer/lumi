@@ -1,0 +1,453 @@
+import HomeKit
+
+/// Schickt Govee-Birnen an Govee und alles aus Apple Home an HomeKit.
+struct HomeBackend: LightBackend {
+    let govee: GoveeClient
+
+    var handlesHomeKit: Bool { true }
+
+    func bulbs() async throws -> [Bulb] { try await govee.bulbs() }
+
+    func state(of bulb: Bulb) async throws -> BulbState {
+        bulb.isHomeKit ? try await AppleHome.shared.state(of: bulb) : try await govee.state(of: bulb)
+    }
+
+    func effects(of bulb: Bulb) async throws -> [LightEffect] {
+        bulb.isHomeKit ? [] : try await govee.effects(of: bulb)
+    }
+
+    func send(_ command: BulbCommand, to bulb: Bulb) async throws {
+        guard bulb.isHomeKit else { return try await govee.send(command, to: bulb) }
+        try await AppleHome.shared.send(command, to: bulb)
+    }
+}
+
+extension Notification.Name {
+    /// Apple Home hat eine Änderung gemeldet, der Speicher ist schon auf dem neuen Stand. `userInfo["bulbID"]` sagt, welche Birne.
+    static let lumiHomeKitChanged = Notification.Name("lumiHomeKitChanged")
+}
+
+/// Steckdosen und Lampen aus Apple Home: Lesen, Schalten und Mithören, wenn jemand anderes schaltet.
+@MainActor
+final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
+    static let shared = AppleHome()
+
+    /// Eine Steckdose oder Lampe aus Apple Home, so wie sie Lumi übernehmen kann.
+    struct Device: Identifiable, Hashable {
+        var bulb: Bulb
+        /// Raum in Apple Home, um in Lumi den passenden vorzuschlagen.
+        var roomName: String?
+        /// Modell laut Hersteller, etwa „H14C1“. Hilft, den Zwilling in der Govee-Liste zu erkennen.
+        var model: String?
+        var id: String { bulb.id }
+    }
+
+    /// Ein Dienst in Apple Home mit allem, was Lumi daran braucht.
+    private struct Found {
+        var accessory: HMAccessory
+        var service: HMService
+        var name: String
+        var features: HomeKitLight.Features
+        var isLight: Bool
+
+        func characteristic(_ type: String) -> HMCharacteristic? {
+            service.characteristics.first { $0.characteristicType == type }
+        }
+
+        /// Alles, was Lumi liest und hört.
+        var relevant: [HMCharacteristic] {
+            service.characteristics.filter { Self.types.contains($0.characteristicType) }
+        }
+
+        static let types: Set<String> = [
+            HMCharacteristicTypePowerState, HMCharacteristicTypeBrightness, HMCharacteristicTypeHue,
+            HMCharacteristicTypeSaturation, HMCharacteristicTypeColorTemperature,
+        ]
+
+        /// Die Werte, die Apple Home gerade im Speicher hat.
+        var values: HomeKitLight.Values {
+            func number(_ type: String) -> NSNumber? { characteristic(type)?.value as? NSNumber }
+            return HomeKitLight.Values(
+                isOn: number(HMCharacteristicTypePowerState)?.boolValue,
+                brightness: number(HMCharacteristicTypeBrightness)?.intValue,
+                hue: number(HMCharacteristicTypeHue)?.doubleValue,
+                saturation: number(HMCharacteristicTypeSaturation)?.doubleValue,
+                mired: number(HMCharacteristicTypeColorTemperature)?.intValue,
+                isReachable: accessory.isReachable
+            )
+        }
+    }
+
+    /// Entsteht erst, wenn etwas aus Apple Home gebraucht wird, weil iOS dann um Erlaubnis fragt.
+    private var manager: HMHomeManager?
+    private var isLoaded = false
+    private var hasNotedRooms = false
+    /// Birnen, deren Änderungen Lumi hört, nach Kennung des Dienstes in Apple Home.
+    private var watched: [UUID: Bulb] = [:]
+    /// Was Lumi für diese Dienste zuletzt kannte. Meldet Apple Home einen Wert, ergibt sich daraus der ganze Zustand.
+    private var cached: [UUID: (values: HomeKitLight.Values, features: HomeKitLight.Features)] = [:]
+    private let store: HomeStore = .shared
+
+    nonisolated func homeManagerDidUpdateHomes(_ manager: HMHomeManager) {
+        Task { @MainActor in isLoaded = true }
+    }
+
+    // MARK: Übernehmen
+
+    /// Alles in Apple Home, was sich schalten lässt: Steckdosen und Schalter oder Lampen.
+    func devices(lights: Bool) async throws -> [Device] {
+        // Lange genug, um die Frage von iOS in Ruhe zu beantworten.
+        try await services(wait: 60).filter { $0.isLight == lights }.map { found in
+            Device(bulb: Self.bulb(for: found), roomName: found.accessory.room?.name, model: found.accessory.model)
+        }
+    }
+
+    private static func bulb(for found: Found) -> Bulb {
+        let id = found.service.uniqueIdentifier.uuidString
+        return found.isLight ? HomeKitLight.bulb(id: id, name: found.name, features: found.features) : .plug(id: id, name: found.name)
+    }
+
+    // MARK: Lesen und Schalten
+
+    func state(of bulb: Bulb) async throws -> BulbState {
+        let found = try await find(bulb, wait: 4)
+        watch(found, as: bulb)
+        guard found.accessory.isReachable else { return BulbState(isOnline: false, updatedAt: .now) }
+        do {
+            for characteristic in found.relevant { try await characteristic.readValue() }
+        } catch {
+            note(error, bulb)
+            return BulbState(isOnline: false, updatedAt: .now)
+        }
+        let values = found.values
+        cached[found.service.uniqueIdentifier] = (values, found.features)
+        return HomeKitLight.state(from: values, features: found.features, previous: store.loadStates()[bulb.id])
+    }
+
+    func send(_ command: BulbCommand, to bulb: Bulb) async throws {
+        let found = try await find(bulb, wait: 4)
+        watch(found, as: bulb)
+        let writes = HomeKitLight.writes(for: command, features: found.features)
+        // Effekte und Abschnitte gibt es in Apple Home nicht, das ist dann einfach erledigt.
+        guard !writes.isEmpty else { return }
+        let started = Date.now
+        do {
+            for write in writes {
+                guard let characteristic = found.characteristic(Self.characteristicType(of: write)) else { continue }
+                try await characteristic.writeValue(Self.value(of: write))
+            }
+        } catch let error as LightError {
+            throw error
+        } catch {
+            note(error, bulb)
+            let kind = bulb.isPlug ? "die Steckdose" : "die Lampe"
+            throw LightError.homeKit("„\(bulb.name)“ hat nicht reagiert. Prüfe in der Home-App, ob \(kind) erreichbar ist.")
+        }
+        var entry = cached[found.service.uniqueIdentifier] ?? (found.values, found.features)
+        writes.forEach { Self.apply($0, to: &entry.values) }
+        cached[found.service.uniqueIdentifier] = entry
+        GoveeLog.note("HomeKit: „\(bulb.name)“ \(Self.describe(command)) nach \(Int(Date.now.timeIntervalSince(started) * 1000)) ms")
+    }
+
+    private static func characteristicType(of write: HomeKitLight.Write) -> String {
+        switch write {
+        case .power: HMCharacteristicTypePowerState
+        case .brightness: HMCharacteristicTypeBrightness
+        case .hue: HMCharacteristicTypeHue
+        case .saturation: HMCharacteristicTypeSaturation
+        case .mired: HMCharacteristicTypeColorTemperature
+        }
+    }
+
+    private static func value(of write: HomeKitLight.Write) -> NSNumber {
+        switch write {
+        case .power(let on): NSNumber(value: on)
+        case .brightness(let value), .mired(let value): NSNumber(value: value)
+        case .hue(let value), .saturation(let value): NSNumber(value: Float(value))
+        }
+    }
+
+    private static func apply(_ write: HomeKitLight.Write, to values: inout HomeKitLight.Values) {
+        switch write {
+        case .power(let on): values.isOn = on
+        case .brightness(let value): values.brightness = value
+        case .hue(let value): values.hue = value
+        case .saturation(let value): values.saturation = value
+        case .mired(let value): values.mired = value
+        }
+    }
+
+    private static func describe(_ command: BulbCommand) -> String {
+        switch command {
+        case .power(let on): on ? "an" : "aus"
+        case .brightness(let value): "Helligkeit \(value)"
+        case .rgb(let value): "Farbe \(String(format: "%06X", value))"
+        case .kelvin(let value): "\(value) K"
+        case .effect(let effect): "Effekt \(effect.name)"
+        case .segments: "Abschnitte"
+        }
+    }
+
+    // MARK: Mithören
+
+    /// Hört auf Änderungen an diesen Birnen, damit Lumi mitbekommt, was Home-App, Siri oder ein Schalter ändern.
+    /// Apple Home meldet sie nur, solange Lumi offen ist.
+    func watch(_ bulbs: [Bulb]) async {
+        guard !bulbs.isEmpty, let all = try? await services(wait: 4) else { return }
+        for bulb in bulbs {
+            if let found = Self.match(bulb, in: all) { watch(found, as: bulb) }
+        }
+    }
+
+    private func watch(_ found: Found, as bulb: Bulb) {
+        let id = found.service.uniqueIdentifier
+        guard watched[id] != bulb else { return }
+        watched[id] = bulb
+        found.accessory.delegate = self
+        if cached[id] == nil { cached[id] = (found.values, found.features) }
+        let relevant = found.relevant
+        Task { @MainActor in
+            for characteristic in relevant {
+                do {
+                    try await characteristic.enableNotification(true)
+                } catch {
+                    GoveeLog.note("HomeKit: „\(bulb.name)“ meldet keine Änderungen: \(error.localizedDescription)")
+                    return
+                }
+            }
+        }
+    }
+
+    nonisolated func accessory(_ accessory: HMAccessory, service: HMService, didUpdateValueFor characteristic: HMCharacteristic) {
+        let id = service.uniqueIdentifier, type = characteristic.characteristicType
+        let number = (characteristic.value as? NSNumber)?.doubleValue
+        Task { @MainActor in noteChange(service: id, type: type, number: number) }
+    }
+
+    nonisolated func accessoryDidUpdateReachability(_ accessory: HMAccessory) {
+        let ids = accessory.services.map(\.uniqueIdentifier), isReachable = accessory.isReachable
+        Task { @MainActor in
+            for id in ids { noteReachability(service: id, isReachable: isReachable) }
+        }
+    }
+
+    private func noteChange(service id: UUID, type: String, number: Double?) {
+        guard let bulb = watched[id], var entry = cached[id] else { return }
+        let changed: HomeKitLight.Write
+        switch type {
+        case HMCharacteristicTypePowerState: changed = .power(number == 1)
+        case HMCharacteristicTypeBrightness: changed = .brightness(Int(number ?? 0))
+        case HMCharacteristicTypeHue: changed = .hue(number ?? 0)
+        case HMCharacteristicTypeSaturation: changed = .saturation(number ?? 0)
+        case HMCharacteristicTypeColorTemperature: changed = .mired(Int(number ?? 0))
+        default: return
+        }
+        Self.apply(changed, to: &entry.values)
+        entry.values.isReachable = true
+        cached[id] = entry
+        let state = HomeKitLight.state(from: entry.values, features: entry.features, previous: store.loadStates()[bulb.id], changed: changed)
+        store.update(bulb.id) { stored in
+            stored = state
+            return true
+        }
+        GoveeLog.note("HomeKit meldet: „\(bulb.name)“ \(Self.describe(changed))")
+        NotificationCenter.default.post(name: .lumiHomeKitChanged, object: nil, userInfo: ["bulbID": bulb.id])
+    }
+
+    private func noteReachability(service id: UUID, isReachable: Bool) {
+        guard let bulb = watched[id] else { return }
+        cached[id]?.values.isReachable = isReachable
+        store.update(bulb.id) { stored in
+            guard stored.isOnline != isReachable else { return false }
+            stored.isOnline = isReachable
+            stored.updatedAt = .now
+            return true
+        }
+        NotificationCenter.default.post(name: .lumiHomeKitChanged, object: nil, userInfo: ["bulbID": bulb.id])
+    }
+
+    private static func describe(_ write: HomeKitLight.Write) -> String {
+        switch write {
+        case .power(let on): on ? "an" : "aus"
+        case .brightness(let value): "Helligkeit \(value)"
+        case .hue(let value): "Farbton \(Int(value))°"
+        case .saturation(let value): "Sättigung \(Int(value)) %"
+        case .mired(let value): "\(HomeKitLight.kelvin(mired: value)) K"
+        }
+    }
+
+    // MARK: Suchen
+
+    private func find(_ bulb: Bulb, wait: TimeInterval) async throws -> Found {
+        let all = try await services(wait: wait)
+        guard let found = Self.match(bulb, in: all) else {
+            throw LightError.homeKit("„\(bulb.name)“ gibt es in Apple Home auf diesem iPhone nicht.")
+        }
+        return found
+    }
+
+    /// Auf dem zweiten iPhone vergibt Apple andere Kennungen, dort zählt der Name.
+    private static func match(_ bulb: Bulb, in all: [Found]) -> Found? {
+        all.first { $0.service.uniqueIdentifier.uuidString == bulb.homeKitID }
+            ?? all.first { $0.name == bulb.name && $0.isLight == bulb.isHomeKitLight }
+            ?? all.first { $0.accessory.name == bulb.name && $0.isLight == bulb.isHomeKitLight }
+    }
+
+    private func services(wait: TimeInterval) async throws -> [Found] {
+        let manager = try await loadedManager(wait: wait)
+        return manager.homes.flatMap(\.accessories).flatMap { accessory in
+            let usable = accessory.services.filter { $0.isSwitchable || $0.isLight }
+            return usable.compactMap { service -> Found? in
+                guard service.characteristics.contains(where: { $0.characteristicType == HMCharacteristicTypePowerState }) else { return nil }
+                let isLight = service.isLight
+                // Mehrere Dienste derselben Art in einem Gerät heißen nach Gerät und Dienst.
+                let siblings = usable.filter { $0.isLight == isLight }.count
+                let name = siblings > 1 ? "\(accessory.name) \(service.name)" : accessory.name
+                return Found(accessory: accessory, service: service, name: name, features: isLight ? Self.features(of: service) : .init(), isLight: isLight)
+            }
+        }
+    }
+
+    private static func features(of service: HMService) -> HomeKitLight.Features {
+        var features = HomeKitLight.Features()
+        var hasHue = false, hasSaturation = false
+        for characteristic in service.characteristics {
+            switch characteristic.characteristicType {
+            case HMCharacteristicTypeBrightness: features.hasBrightness = true
+            case HMCharacteristicTypeHue: hasHue = true
+            case HMCharacteristicTypeSaturation: hasSaturation = true
+            case HMCharacteristicTypeColorTemperature:
+                let low = characteristic.metadata?.minimumValue?.intValue ?? HomeKitLight.defaultMired.lowerBound
+                let high = characteristic.metadata?.maximumValue?.intValue ?? HomeKitLight.defaultMired.upperBound
+                features.mired = low < high ? low...high : HomeKitLight.defaultMired
+            default: break
+            }
+        }
+        features.hasColor = hasHue && hasSaturation
+        return features
+    }
+
+    private func loadedManager(wait: TimeInterval) async throws -> HMHomeManager {
+        let manager = manager ?? HMHomeManager()
+        if self.manager == nil {
+            manager.delegate = self
+            self.manager = manager
+        }
+        let deadline = Date.now.addingTimeInterval(wait)
+        while !isLoaded {
+            try checkAccess(manager)
+            guard Date.now < deadline else { throw LightError.homeKit("Apple Home antwortet gerade nicht. Versuch es gleich noch mal.") }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try checkAccess(manager)
+        noteRooms(of: manager)
+        return manager
+    }
+
+    // MARK: Zeitplan für die Zentrale
+
+    /// Wie es um die Home-Zentrale steht, ohne die kein Zeitplan läuft.
+    enum HubState: Equatable { case connected, disconnected, missing }
+
+    private static let planKey = "homePlugPlan"
+    private static let triggerPrefix = "Lumi: "
+
+    /// Ob bei der Zentrale noch etwas von Lumi liegt, das weg muss, wenn keine Steckdose mehr gewählt ist.
+    static var hasStoredPlan: Bool { !(UserDefaults.standard.string(forKey: planKey) ?? "").isEmpty }
+
+    /// Hinterlegt bei Apple Home, wann die Steckdose an- und ausgeht. Das führt die Zentrale aus, Lumi muss dafür nicht laufen.
+    /// Ohne Plan werden alle Einträge von Lumi entfernt. Ein unveränderter Plan wird nicht noch einmal geschrieben.
+    func apply(_ plan: PlugPlan?) async throws -> HubState {
+        let manager = try await loadedManager(wait: 4)
+        let home = plan.flatMap { plan in manager.homes.first { home in home.accessories.contains { $0.services.contains { $0.uniqueIdentifier.uuidString == plan.bulb.homeKitID } } } }
+            ?? manager.homes.first { home in home.accessories.contains { $0.name == plan?.bulb.name } }
+            ?? manager.primaryHome ?? manager.homes.first
+        guard let home else { throw LightError.homeKit("Auf diesem iPhone ist kein Zuhause in Apple Home eingerichtet.") }
+        let hub: HubState = switch home.homeHubState {
+        case .connected: .connected
+        case .disconnected: .disconnected
+        default: .missing
+        }
+
+        let signature = plan?.signature ?? ""
+        let existing = home.triggers.filter { $0.name.hasPrefix(Self.triggerPrefix) }
+        if UserDefaults.standard.string(forKey: Self.planKey) == signature, existing.count == (plan.map(Self.triggerCount) ?? 0) {
+            return hub
+        }
+
+        for trigger in existing { try await home.removeTrigger(trigger) }
+        for set in home.actionSets where set.name.hasPrefix(Self.triggerPrefix) { try await home.removeActionSet(set) }
+        guard let plan else {
+            UserDefaults.standard.set(signature, forKey: Self.planKey)
+            GoveeLog.note("Home-Zentrale: Zeitplan für die Steckdose entfernt")
+            return hub
+        }
+
+        guard let power = try await find(plan.bulb, wait: 4).characteristic(HMCharacteristicTypePowerState) else {
+            throw LightError.homeKit("„\(plan.bulb.name)“ lässt sich in Apple Home nicht schalten.")
+        }
+        let name = plan.bulb.name
+        let onSet = try await actionSet(named: "\(Self.triggerPrefix)\(name) an", in: home, power: power, on: true)
+        let offSet = try await actionSet(named: "\(Self.triggerPrefix)\(name) aus", in: home, power: power, on: false)
+        if let on = plan.on { try await add(daily: on, named: "\(Self.triggerPrefix)\(name) an", set: onSet, to: home) }
+        if let off = plan.off { try await add(daily: off, named: "\(Self.triggerPrefix)\(name) aus", set: offSet, to: home) }
+        if let date = plan.onceOn { try await add(once: date, named: "\(Self.triggerPrefix)\(name) an", set: onSet, to: home) }
+        if let date = plan.onceOff { try await add(once: date, named: "\(Self.triggerPrefix)\(name) aus", set: offSet, to: home) }
+        UserDefaults.standard.set(signature, forKey: Self.planKey)
+        GoveeLog.note("Home-Zentrale: Zeitplan für „\(name)“ hinterlegt (\(signature)), Zentrale \(hub)")
+        return hub
+    }
+
+    private static func triggerCount(_ plan: PlugPlan) -> Int {
+        [plan.on != nil, plan.off != nil, plan.onceOn != nil, plan.onceOff != nil].filter { $0 }.count
+    }
+
+    private func actionSet(named name: String, in home: HMHome, power: HMCharacteristic, on: Bool) async throws -> HMActionSet {
+        let set = try await home.addActionSet(named: name)
+        try await set.addAction(HMCharacteristicWriteAction(characteristic: power, targetValue: NSNumber(value: on)))
+        return set
+    }
+
+    /// Jeden Tag zur selben Zeit, an den gewählten Wochentagen. So legt es auch die Home-App an.
+    private func add(daily: PlugPlan.Daily, named name: String, set: HMActionSet, to home: HMHome) async throws {
+        let event = HMCalendarEvent(fire: DateComponents(hour: daily.hour, minute: daily.minute))
+        let recurrences = daily.weekdays.count == 7 || daily.weekdays.isEmpty ? nil : daily.weekdays.sorted().map { DateComponents(weekday: $0) }
+        let trigger = HMEventTrigger(name: name, events: [event], end: nil, recurrences: recurrences, predicate: nil)
+        try await home.addTrigger(trigger)
+        try await trigger.addActionSet(set)
+        try await trigger.enable(true)
+    }
+
+    private func add(once date: Date, named name: String, set: HMActionSet, to home: HMHome) async throws {
+        let trigger = HMTimerTrigger(name: name, fireDate: date, timeZone: .current, recurrence: nil, recurrenceCalendar: nil)
+        try await home.addTrigger(trigger)
+        try await trigger.addActionSet(set)
+        try await trigger.enable(true)
+    }
+
+    /// Einmal pro Start: Kennt Apple Home einen Raum auch, nimmt Siri Sätze mit diesem Namen oft selbst an.
+    private func noteRooms(of manager: HMHomeManager) {
+        guard !hasNotedRooms else { return }
+        hasNotedRooms = true
+        for home in manager.homes {
+            let rooms = home.rooms.map { room in "\(room.name) (\(room.accessories.map(\.name).joined(separator: ", ")))" }
+            GoveeLog.note("Apple Home „\(home.name)“: Räume \(rooms.joined(separator: ", ")), ohne Raum: \(home.roomForEntireHome().accessories.map(\.name).joined(separator: ", "))")
+        }
+    }
+
+    private func checkAccess(_ manager: HMHomeManager) throws {
+        let status = manager.authorizationStatus
+        if status.contains(.determined), !status.contains(.authorized) {
+            throw LightError.homeKit("Lumi darf nicht auf Apple Home zugreifen. Erlaube es in den iPhone-Einstellungen unter Datenschutz & Sicherheit > HomeKit.")
+        }
+    }
+
+    private func note(_ error: any Error, _ bulb: Bulb) {
+        GoveeLog.note("HomeKit: „\(bulb.name)“ antwortet nicht: \(error.localizedDescription) (\((error as NSError).code))")
+    }
+}
+
+private extension HMService {
+    var isSwitchable: Bool { serviceType == HMServiceTypeOutlet || serviceType == HMServiceTypeSwitch }
+    var isLight: Bool { serviceType == HMServiceTypeLightbulb }
+}

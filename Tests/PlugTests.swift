@@ -53,7 +53,7 @@ struct PlugTests {
         #expect(config.plugs == [plug] && config.lamps.contains { $0.name == "Weihnachtsbaum" })
         config.add(plug: plug, to: nil)
         #expect(config.plugs.count == 1, "Zweimal hinzufügen legt nichts doppelt an")
-        config.removePlug(config.lamps.first { $0.name == "Weihnachtsbaum" }!)
+        config.removeHomeKit(config.lamps.first { $0.name == "Weihnachtsbaum" }!)
         #expect(config.plugs.isEmpty && !config.lamps.contains { $0.name == "Weihnachtsbaum" })
     }
 

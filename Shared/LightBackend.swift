@@ -27,6 +27,12 @@ protocol LightBackend: Sendable {
     func state(of bulb: Bulb) async throws -> BulbState
     func effects(of bulb: Bulb) async throws -> [LightEffect]
     func send(_ command: BulbCommand, to bulb: Bulb) async throws
+    /// Ob Steckdosen und Lampen aus Apple Home hier ankommen. Nur in der App, Apple lässt HomeKit im Widget nicht zu.
+    var handlesHomeKit: Bool { get }
+}
+
+extension LightBackend {
+    var handlesHomeKit: Bool { false }
 }
 
 enum LightError: LocalizedError, Equatable {
@@ -40,6 +46,11 @@ enum LightError: LocalizedError, Equatable {
     case server(String)
     /// Meldung rund um Apple Home, schon fertig formuliert.
     case homeKit(String)
+    /// Das Widget kann Apple Home nicht erreichen, nur die App.
+    case homeKitNeedsApp
+
+    /// Lampen aus Apple Home kommen nur an, solange Lumi läuft. Einschlaf-Timer und Aufwachlicht lassen sie aus.
+    static let homeKitNoFade = LightError.homeKit("Lampen aus Apple Home machen bei Einschlaf-Timer und Aufwachlicht nicht mit, dafür müsste Lumi im Hintergrund laufen.")
 
     var isOffline: Bool {
         if case .offline = self { return true }
@@ -69,6 +80,7 @@ enum LightError: LocalizedError, Equatable {
             names.count > 1 ? "\(Self.list(names)) haben nicht reagiert." : "\(Self.list(names)) hat nicht reagiert."
         case .server(let message): "Govee meldet einen Fehler: \(message)"
         case .homeKit(let message): message
+        case .homeKitNeedsApp: "Lampen aus Apple Home schaltet Lumi nur in der App oder per Siri, im Widget lässt Apple das nicht zu."
         }
     }
 }
@@ -104,6 +116,8 @@ struct DemoBackend: LightBackend {
             isDemo: true
         )
     }
+
+    var handlesHomeKit: Bool { true }
 
     func bulbs() async throws -> [Bulb] { Self.bulbs }
 

@@ -49,7 +49,7 @@
 	<key>LumiAppGroup</key>
 	<string>group.$(LUMI_BUNDLE_ID)</string>
 	<key>NSHomeKitUsageDescription</key>
-	<string>Lumi schaltet eure Steckdosen aus Apple Home.</string>
+	<string>Lumi schaltet eure Lampen und Steckdosen aus Apple Home und zeigt, was dort gerade leuchtet.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Lumi steuert eure Govee-Lampen direkt im WLAN, das geht viel schneller als über das Internet.</string>
 	<key>NSSupportsLiveActivities</key>

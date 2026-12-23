@@ -166,6 +166,8 @@ enum WakeUpScheduler {
         let config = store.loadConfig()
         let bulbs = config.lights(for: target)
         guard !bulbs.isEmpty else { throw LightError.nothingFound }
+        // Lampen aus Apple Home erreicht iOS ohne Lumi nicht, die bleiben beim Aufwachlicht außen vor.
+        guard !config.backgroundLights(for: target).isEmpty else { throw LightError.homeKitNoFade }
         guard let key = KeychainStore.apiKey() else { throw LightError.notSetUp }
         try await gate.run {
             for task in await openTasks() where task.fadeLabel.hasPrefix(trialPrefix) { task.cancel() }
@@ -215,7 +217,7 @@ enum WakeUpScheduler {
     }
 
     private static func bulbs(for alarm: WakeUpAlarm, in config: HomeConfig) -> [Bulb] {
-        config.lights(for: target(of: alarm, in: config))
+        config.backgroundLights(for: target(of: alarm, in: config))
     }
 
     /// Der geplante Sonnenaufgang, Leuchte für Leuchte.
