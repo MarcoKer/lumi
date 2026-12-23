@@ -25,16 +25,17 @@ enum HomeScenes {
     }
 
     /// Die fertigen Stimmungen, die zu Szenen werden. Nicht alle acht, sonst quillt die Home-App über.
-    static let presets: [PresetScene] = [.daily, .cozy, .film, .romance, .night]
+    static let presets: [PresetScene] = [.daily, .cozy, .film, .dinner, .romance, .night]
 
     /// Je Raum mit Lampen aus Apple Home eine Szene pro Stimmung, dazu alle eigenen Stimmungen.
     /// Lampen, die Apple Home nicht kennt, fehlen in der Szene; eine Szene ganz ohne solche Lampen entfällt.
+    /// Essenszeit gibt es nur für Essbereiche, sobald es welche gibt.
     static func wanted(config: HomeConfig, presets: [PresetScene] = presets) -> [Scene] {
         var scenes: [Scene] = []
         for room in config.rooms {
             let target = LightTarget.room(room.id)
             guard config.lights(for: target).contains(where: \.usesHomeKit) else { continue }
-            for preset in presets {
+            for preset in presets where preset.stage(in: config).map({ $0.contains(room) }) ?? true || preset == .film {
                 guard let plan = try? LightPlanner.plan(.preset(preset), target: target, config: config, states: [:]) else { continue }
                 let steps = Self.steps(of: plan)
                 if !steps.isEmpty { scenes.append(Scene(name: "\(room.name) \(preset.title)", steps: steps)) }

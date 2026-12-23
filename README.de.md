@@ -73,6 +73,13 @@ Home-App an, mit denselben Werten je Lampe wie in Lumi, und hält sie aktuell. S
 Sonnenuntergang: Wohnzimmer Filmabend“. Eine gleichnamige Szene in der Home-App übernimmt Lumi. Govee-Effekte und die Abschnitte
 der Stehlampen gibt es in Home-Szenen nicht. Nur auf einem der beiden iPhones einschalten, sonst legen beide dieselben Szenen an.
 
+**Automationen in Apple Home:** Einstellungen > „Automationen in Apple Home“ hinterlegt bei der Home-Zentrale, was ohne iPhone
+laufen soll: „Filmabend, wenn der Fernseher angeht“ (Fernseher aus Apple Home wählen; gilt zwischen Sonnenuntergang und
+Sonnenaufgang und startet die Szene „Wohnzimmer Filmabend“), „Alles aus, wenn alle gehen“ (Lampen aus Apple Home; Steckdosen
+nur, wenn sie mit dem Raum schalten) und „Flur an, wenn jemand im Dunkeln kommt“ (warmes Licht mit 60 Prozent im Raum „Flur“).
+Weggehen und Ankommen brauchen die Standortfreigabe aller Bewohner in der Home-App. In der Home-App stehen sie unter Automationen
+als „Lumi Automation: …“. Die Kaffeemaschine vor dem Wecker ist die „Steckdose zum Wecken“ weiter unten.
+
 **Steckdosen** (zum Beispiel Refoss oder Meross MSS210):
 
 - „Mit dem Raum schalten“ ist anfangs aus. Erst eingeschaltet geht sie bei „Raum aus“ und „Alles aus“ mit aus.
@@ -142,8 +149,15 @@ Was Siri an Lumi weitergegeben hat, steht im Govee-Protokoll in den Einstellunge
 
 ## Szenen, Effekte und Timer
 
-- **Stimmungen**: acht fertige. „Alltag“ ist im Wohnzimmer warm (2700 K) und im Büro neutral (4000 K), „Filmabend“ macht
-  Deckenlampen ganz dunkel und warm. Eine Stimmung schaltet alle Lampen im Raum, auch die, die gerade aus sind. Lange auf eine Stimmung drücken, dann „Lampen einzeln einstellen“: Jede Lampe im Raum
+- **Stimmungen**: neun fertige. „Alltag“ ist im Wohnzimmer warm (2700 K) und im Büro neutral (4000 K). „Filmabend“ lässt die
+  Deckenlampe aus und taucht die übrigen Lampen in gedimmtes Bernstein und Rotorange, kein Blau: Dunkel gewöhnte Augen vertragen
+  warmes Licht am Rand des Blickfelds am besten. „Essenszeit“ ist warmes Weiß (2700 K) mit 70 Prozent, darunter sieht Essen am
+  besten aus. Eine Stimmung schaltet alle Lampen im Raum, auch die, die gerade aus sind.
+  **Alle Lampen Filmabend** leuchtet nur im Wohnbereich, alle anderen Räume gehen aus, dort ist ja niemand; **Alle Lampen
+  Essenszeit** entsprechend nur im Essbereich und in der Küche.
+  **Offener Raum:** Liegen Ess- und Wohnbereich im selben Zimmer, trägst du das unter Räume > „Im selben Zimmer wie“ ein. Dann
+  geht beim Filmabend das Licht nebenan aus, und bei Essenszeit bleibt die Decke nebenan dunkel, während die übrigen Lampen dort
+  warm glimmen (2700 K, 15 Prozent). Lange auf eine Stimmung drücken, dann „Lampen einzeln einstellen“: Jede Lampe im Raum
   bekommt „wie vorgesehen“, „aus“ oder ein eigenes Licht mit Farbe und Helligkeit. So bleibt beim Filmabend die Deckenlampe
   aus, während die Dekolampen leuchten. Das gilt auch, wenn Siri oder das Widget die Stimmung schaltet.
   Die Zeichnung des Raums zeigt die Stimmung mit: Beim Filmabend läuft der Fernseher, bei „Gemütlich“ hängt eine Lichterkette
@@ -170,8 +184,8 @@ Was Siri an Lumi weitergegeben hat, steht im Govee-Protokoll in den Einstellunge
   ihn ohne iPhone ausführt. In der Home-App erscheint er unter Automationen als „Lumi: …“. Folgt das Aufwachlicht dem
   iPhone-Wecker, wandert die Zeit mit, sobald Lumi den neuen Wecker kennt.
   Die Weckzeit kann auch von deinem iPhone-Wecker kommen: „Wie iPhone-Wecker“ wählen und den Kurzbefehl nach der Anleitung
-  in der App einrichten. Mit „Probelauf“ einmal ausprobieren. Lumi plant bis zu drei Sonnenaufgänge voraus und erneuert
-  den Plan, sobald du die App öffnest.
+  in der App einrichten. Mit „Probelauf“ einmal ausprobieren; ein Tipp auf den laufenden Probelauf bricht ihn ab. Lumi plant bis
+  zu drei Sonnenaufgänge voraus und erneuert den Plan, sobald du die App öffnest.
 - **Herz senden** (Herz oben rechts oder „Schick ein Herz mit Lumi“): die gewählte Lampe pulsiert dreimal rosa und
   kehrt dann zu ihrem Licht zurück. Noch ein Herz verlängert das Pulsieren, jeder andere Befehl beendet es sofort.
   Klappt auch von unterwegs.

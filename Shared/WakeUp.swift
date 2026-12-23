@@ -179,6 +179,15 @@ enum WakeUpScheduler {
         }
     }
 
+    /// Bricht einen laufenden Probelauf ab. Die Lampen bleiben, wie sie gerade sind.
+    static func cancelTrial() async {
+        try? await gate.run {
+            for task in await openTasks() where task.fadeLabel.hasPrefix(trialPrefix) { task.cancel() }
+            trialEndStore.withLock { $0 = .distantPast }
+            GoveeLog.note("Probelauf abgebrochen")
+        }
+    }
+
     private static let trialEndStore = OSAllocatedUnfairLock(initialState: Date.distantPast)
 
     /// Ende des laufenden Probelaufs, sonst nil. Er beginnt 120 Sekunden davor.

@@ -84,6 +84,9 @@ struct Room: Codable, Hashable, Identifiable, Sendable {
     var id = UUID()
     var name: String
     var symbol = "sofa.fill"
+    /// Ein zweiter Lumi-Raum im selben offenen Zimmer, etwa Essbereich und Wohnbereich. Stimmungen wie Filmabend und
+    /// Essenszeit nehmen dann Rücksicht auf die Lampen nebenan.
+    var sharesSpaceWith: UUID?
 
     /// „im Wohnzimmer“, „in der Küche“, „auf dem Balkon“
     var spokenPlace: String {
@@ -181,6 +184,24 @@ struct HomeConfig: Codable, Hashable, Sendable {
     func room(_ id: UUID?) -> Room? { rooms.first { $0.id == id } }
     func lamp(_ id: UUID?) -> Lamp? { lamps.first { $0.id == id } }
     func lamps(in roomID: UUID?) -> [Lamp] { lamps.filter { $0.roomID == roomID } }
+
+    /// Der Raum, der mit diesem im selben offenen Zimmer liegt, egal wer von beiden es eingetragen hat.
+    func partnerRoom(of roomID: UUID) -> Room? {
+        if let id = room(roomID)?.sharesSpaceWith, id != roomID, let partner = room(id) { return partner }
+        return rooms.first { $0.sharesSpaceWith == roomID && $0.id != roomID }
+    }
+
+    /// Wohnbereich: dort läuft der Fernseher.
+    func isLivingRoom(_ room: Room) -> Bool {
+        let name = room.name.lowercased(with: Locale(identifier: "de_DE"))
+        return room.symbol == "sofa.fill" || name.contains("wohn") || name.contains("living")
+    }
+
+    /// Essbereich oder Küche: dort wird gegessen.
+    func isDiningRoom(_ room: Room) -> Bool {
+        let name = room.name.lowercased(with: Locale(identifier: "de_DE"))
+        return room.symbol == "fork.knife" || name.contains("ess") || name.contains("küche") || name.contains("dining")
+    }
 
     func bulbs(of lamp: Lamp) -> [Bulb] {
         lamp.bulbIDs.compactMap { id in bulbs.first { $0.id == id } }

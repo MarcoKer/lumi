@@ -31,6 +31,10 @@ final class AppModel {
     private(set) var homeSceneNames: [String] = []
     private(set) var homeScenesProblem: String?
     private var homeScenesTask: Task<Void, Never>?
+    /// Automationen bei der Home-Zentrale: Fernseher, Weggehen, Ankommen. Pro iPhone.
+    private(set) var homeAutomations = HomeAutomations.Settings.load()
+    private(set) var homeAutomationNames: [String] = []
+    private(set) var homeAutomationsProblem: String?
     /// Zählt hoch bei jedem gesendeten Herz, für die Animation.
     private(set) var heartsSent = 0
     var isShowingError = false
@@ -198,20 +202,40 @@ final class AppModel {
         syncHomeScenes(now: true)
     }
 
-    /// Bringt die Szenen in Apple Home auf den Stand der Stimmungen. Mehrere Änderungen kurz nacheinander werden zusammengefasst,
-    /// und nur wenn der Export an ist oder noch Szenen von Lumi dort liegen, sonst fragt iOS grundlos nach Apple Home.
+    func setHomeAutomations(_ settings: HomeAutomations.Settings) {
+        homeAutomations = settings
+        settings.save()
+        homeAutomationsProblem = nil
+        syncHomeScenes(now: true)
+    }
+
+    /// Bringt Szenen und Automationen in Apple Home auf den Stand der Einstellungen. Mehrere Änderungen kurz nacheinander
+    /// werden zusammengefasst, und nur wenn etwas an ist oder noch etwas von Lumi dort liegt, sonst fragt iOS grundlos nach Apple Home.
     private func syncHomeScenes(now: Bool = false) {
-        guard exportsHomeScenes || AppleHome.hasStoredScenes else { return }
+        let syncsScenes = exportsHomeScenes || AppleHome.hasStoredScenes
+        let syncsAutomations = homeAutomations.isAnyOn || AppleHome.hasStoredAutomations
+        guard syncsScenes || syncsAutomations else { return }
         homeScenesTask?.cancel()
         homeScenesTask = Task { [weak self] in
             if !now { try? await Task.sleep(for: .seconds(1.5)) }
             guard !Task.isCancelled, let self else { return }
-            do {
-                homeSceneNames = try await AppleHome.shared.apply(scenes: wantedHomeScenes)
-                homeScenesProblem = nil
-            } catch {
-                homeScenesProblem = error.localizedDescription
-                GoveeLog.note("Apple Home: Szenen nicht geschrieben: \(error.localizedDescription)")
+            if syncsScenes {
+                do {
+                    homeSceneNames = try await AppleHome.shared.apply(scenes: wantedHomeScenes)
+                    homeScenesProblem = nil
+                } catch {
+                    homeScenesProblem = error.localizedDescription
+                    GoveeLog.note("Apple Home: Szenen nicht geschrieben: \(error.localizedDescription)")
+                }
+            }
+            if syncsAutomations {
+                do {
+                    homeAutomationNames = try await AppleHome.shared.apply(automations: homeAutomations, config: config)
+                    homeAutomationsProblem = nil
+                } catch {
+                    homeAutomationsProblem = error.localizedDescription
+                    GoveeLog.note("Apple Home: Automationen nicht hinterlegt: \(error.localizedDescription)")
+                }
             }
         }
     }
@@ -424,7 +448,7 @@ final class AppModel {
             states.merge(plan.applied(to: states)) { _, new in new }
             openCommands += 1
             let bulbIDs = Set(plan.steps.map(\.bulb.id))
-            store.noteMood(action, for: target, bulbIDs: bulbIDs, config: config)
+            store.noteMood(action, for: target, bulbIDs: plan.litBulbIDs, config: config)
             moods = store.loadMoods()
             finishInBackground { [self] in
                 async let fading = Fades.interrupt(bulbIDs)
@@ -561,6 +585,21 @@ final class AppModel {
 
     func wakeUpTarget() -> LightTarget {
         wakeUp.targetID.flatMap(LightTarget.init(id:)) ?? config.heartTarget
+    }
+
+    /// Noch ein Tipp auf den Knopf, während der Probelauf läuft: Er endet sofort, die Stehlampe leuchtet wieder ganz.
+    func cancelTrialWakeUp() {
+        let target = wakeUpTarget()
+        let bulbIDs = Set(config.backgroundLights(for: target).map(\.id))
+        trialNote = nil
+        Task {
+            await WakeUpScheduler.cancelTrial()
+            if let controller = try? currentController() {
+                await Fades.settle(bulbIDs, with: controller)
+                await refreshStates(silently: true)
+            }
+            showNotice("Probelauf abgebrochen.", symbol: "sunrise")
+        }
     }
 
     func trialWakeUp() {

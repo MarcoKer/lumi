@@ -150,9 +150,9 @@ struct PlannerTests {
     @Test func presetAlternatesBetweenLampsAndTurnsThemOn() throws {
         let plan = try LightPlanner.plan(.preset(.film), target: room("Wohnzimmer", in: config), config: config, states: [:])
         let commands = Dictionary(uniqueKeysWithValues: plan.steps.map { ($0.bulb.id, $0.commands) })
-        #expect(commands["demo-1"] == [.power(true), .kelvin(2700), .brightness(8)], "Die Deckenlampe blendet beim Film nicht")
+        #expect(commands["demo-1"] == [.power(false)], "Die Deckenlampe bleibt beim Film aus")
         #expect(commands["demo-1"] == commands["demo-3"])
-        #expect(commands["demo-4"] == [.power(true), .rgb(0x5B2BFF), .brightness(25)])
+        #expect(commands["demo-4"] == [.power(true), .rgb(0xFF7A1A), .brightness(20)], "Warmes Bernstein statt Blau")
         let bedroom = try LightPlanner.plan(.preset(.sunset), target: room("Schlafzimmer", in: config), config: config, states: [:])
         #expect(Set(bedroom.steps.map(\.commands)).count == bedroom.steps.count, "Ohne Deckenlampe reihum verschieden")
     }
@@ -170,7 +170,7 @@ struct PlannerTests {
         let office = LightTarget.lamp(config.lamps[1].id)
         #expect(try light(.daily, .room(living.id)) == [.kelvin(2700), .brightness(70)])
         #expect(try light(.daily, office) == [.kelvin(4000), .brightness(80)])
-        #expect(try light(.film, .room(living.id)) == [.kelvin(2200), .brightness(8)])
+        #expect(try LightPlanner.plan(.preset(.film), target: .room(living.id), config: config, states: [:]).steps.first?.commands == [.power(false)], "Beim Film bleibt die Decke aus")
         #expect(try light(.cozy, .room(living.id)) == [.kelvin(2300), .brightness(35)])
         #expect(try light(.read, .room(living.id)) == [.kelvin(2900), .brightness(100)])
         #expect(try light(.focus, office) == [.kelvin(4300), .brightness(100)])
@@ -224,7 +224,7 @@ struct PlannerTests {
         // Eine Lampe ohne eigene Einstellung bekommt das vorgesehene Licht und geht dafür an.
         config.tune(floor.id, in: .film, to: nil)
         let mixed = try LightPlanner.plan(.preset(.film), target: living, config: config, states: states)
-        #expect(mixed.steps.last?.commands == [.power(true), .rgb(0x5B2BFF), .brightness(25)])
+        #expect(mixed.steps.last?.commands == [.power(true), .rgb(0xFF7A1A), .brightness(20)])
         #expect(config.isTuned(.film, for: living) && !config.isTuned(.cozy, for: living))
         #expect(!config.isTuned(.film, for: room("Küche", in: config)))
     }

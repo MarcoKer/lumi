@@ -17,6 +17,7 @@ enum SceneMood: Hashable, Sendable {
         case .preset(.romance): self = .romance
         case .preset(.sunset): self = .sunset
         case .preset(.night): self = .night
+        case .preset(.dinner): self = .custom(symbol: "fork.knife")
         case .custom(let id):
             guard let scene = config.scenes.first(where: { $0.id == id }) else { return nil }
             self = .custom(symbol: scene.symbol)

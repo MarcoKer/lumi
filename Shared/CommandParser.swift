@@ -295,6 +295,7 @@ private struct Words {
 
     private func tone() -> LightAction? {
         if starts("film", "kino", "fernseh") || has("netflix", "serie") { return .preset(.film) }
+        if starts("essen", "abendessen", "essenszeit", "dinner", "mahlzeit") { return .preset(.dinner) }
         if starts("gemütlich", "kuschel") { return .preset(.cozy) }
         if starts("romant", "candlelight") { return .preset(.romance) }
         if starts("konzentr", "arbeit", "lernen") { return .preset(.focus) }

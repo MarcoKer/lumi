@@ -36,8 +36,9 @@ when the light goes on.
   Lumi listens to HomeKit notifications, so a change made in the Home app or by Siri shows up within seconds while the app is
   open. A bulb that is also in the Govee account is linked to its twin: Apple Home for control and live state, Govee for the
   wake-up light, segments and effects. Lumi can also publish its moods as Apple Home scenes ("Wohnzimmer Filmabend"), so Siri
-  and Home automations (TV turns on after sunset) can trigger them without naming the app. Outlets from Apple Home can join a
-  room as well.
+  and Home automations can trigger them without naming the app. Lumi can also set up the automations itself: movie night when
+  the TV turns on after sunset, everything off when the last person leaves, hallway light when the first one comes home in the
+  dark. Outlets from Apple Home can join a room as well.
 - **Playful details.** Snow in winter, a Christmas tree in December, a pet of your choice, and a heart button that makes a lamp
   pulse pink for someone you love.
 

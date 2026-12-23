@@ -453,6 +453,109 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
         return stored.keys.sorted()
     }
 
+    // MARK: Automationen
+
+    private static let automationsKey = "homeAutomations"
+
+    private static var storedAutomations: [String: String] {
+        get { UserDefaults.standard.dictionary(forKey: automationsKey) as? [String: String] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: automationsKey) }
+    }
+
+    /// Ob von Lumi noch Automationen in Apple Home liegen, die weg müssen, wenn alles aus ist.
+    static var hasStoredAutomations: Bool { !storedAutomations.isEmpty }
+
+    /// Fernseher in Apple Home, für „Fernseher an, Filmabend“.
+    func televisions() async throws -> [Device] {
+        let manager = try await loadedManager(wait: 60)
+        return manager.homes.flatMap(\.accessories).flatMap { accessory in
+            accessory.services.filter(\.isTelevision).map { service in
+                Device(bulb: .plug(id: service.uniqueIdentifier.uuidString, name: accessory.name), roomName: accessory.room?.name, model: accessory.model)
+            }
+        }
+    }
+
+    /// Bringt Lumis Automationen bei der Home-Zentrale auf den Stand der Einstellungen. Unverändertes bleibt stehen,
+    /// Abgeschaltetes verschwindet.
+    /// - Returns: Die Namen der Automationen, die jetzt in Apple Home stehen.
+    @discardableResult
+    func apply(automations settings: HomeAutomations.Settings, config: HomeConfig) async throws -> [String] {
+        let manager = try await loadedManager(wait: 4)
+        guard let home = manager.primaryHome ?? manager.homes.first else {
+            throw LightError.homeKit("Auf diesem iPhone ist kein Zuhause in Apple Home eingerichtet.")
+        }
+        var stored = Self.storedAutomations
+        var all: [Found]?
+        for name in HomeAutomations.names {
+            let signature = HomeAutomations.signature(of: name, settings: settings, config: config)
+            let existing = home.triggers.first { $0.name == name }
+            if signature == stored[name], existing != nil || signature == nil { continue }
+            if let existing { try await home.removeTrigger(existing) }
+            if let set = home.actionSets.first(where: { $0.name == name }) { try await home.removeActionSet(set) }
+            guard let signature else {
+                stored[name] = nil
+                Self.storedAutomations = stored
+                continue
+            }
+            if all == nil { all = try await services(wait: 4) }
+            guard let all else { continue }
+            // Zwischen Sonnenuntergang und Sonnenaufgang.
+            let between = HMEventTrigger.predicate(
+                forEvaluatingTriggerOccurringBetweenSignificantEvent: HMSignificantTimeEvent(significantEvent: .sunset, offset: nil),
+                secondSignificantEvent: HMSignificantTimeEvent(significantEvent: .sunrise, offset: nil)
+            )
+            switch name {
+            case HomeAutomations.tvName:
+                guard let tv = settings.tv, let scene = HomeAutomations.filmSceneName(config: config) else { continue }
+                guard let set = home.actionSets.first(where: { $0.name == scene }) else {
+                    throw LightError.homeKit("Die Szene „\(scene)“ fehlt noch in Apple Home. Schalte zuerst „Stimmungen als Szenen in Apple Home“ ein.")
+                }
+                let television = manager.homes.flatMap(\.accessories).flatMap(\.services).first { $0.uniqueIdentifier.uuidString == tv.service }
+                    ?? manager.homes.flatMap(\.accessories).first { $0.name == tv.name }?.services.first(where: \.isTelevision)
+                guard let active = television?.characteristics.first(where: { $0.characteristicType == HMCharacteristicTypeActive || $0.characteristicType == HMCharacteristicTypePowerState }) else {
+                    throw LightError.homeKit("„\(tv.name)“ gibt es in Apple Home auf diesem iPhone nicht oder er lässt sich dort nicht schalten.")
+                }
+                let event = HMCharacteristicEvent(characteristic: active, triggerValue: NSNumber(value: 1))
+                try await add(trigger: HMEventTrigger(name: name, events: [event], end: nil, recurrences: nil, predicate: between), set: set, to: home)
+            case HomeAutomations.leaveName:
+                let set = try await actionSet(named: name, steps: HomeAutomations.leaveSteps(config: config), in: home, services: all)
+                let event = HMPresenceEvent(presenceEventType: .lastExit, presenceUserType: .homeUsers)
+                try await add(trigger: HMEventTrigger(name: name, events: [event], end: nil, recurrences: nil, predicate: nil), set: set, to: home)
+            case HomeAutomations.arriveName:
+                guard let steps = HomeAutomations.hallSteps(config: config) else { continue }
+                let set = try await actionSet(named: name, steps: steps, in: home, services: all)
+                let event = HMPresenceEvent(presenceEventType: .firstEntry, presenceUserType: .homeUsers)
+                try await add(trigger: HMEventTrigger(name: name, events: [event], end: nil, recurrences: nil, predicate: between), set: set, to: home)
+            default:
+                continue
+            }
+            stored[name] = signature
+            Self.storedAutomations = stored
+            GoveeLog.note("Apple Home: Automation „\(name)“ hinterlegt")
+        }
+        return stored.keys.sorted()
+    }
+
+    private func actionSet(named name: String, steps: [HomeScenes.Step], in home: HMHome, services all: [Found]) async throws -> HMActionSet {
+        let set = try await home.addActionSet(named: name)
+        for step in steps {
+            guard let found = Self.match(step.bulb, in: all) else { continue }
+            for command in step.commands {
+                for write in HomeKitLight.writes(for: command, features: found.features) {
+                    guard let characteristic = found.characteristic(Self.characteristicType(of: write)) else { continue }
+                    try await set.addAction(HMCharacteristicWriteAction(characteristic: characteristic, targetValue: Self.value(of: write)))
+                }
+            }
+        }
+        return set
+    }
+
+    private func add(trigger: HMEventTrigger, set: HMActionSet, to home: HMHome) async throws {
+        try await home.addTrigger(trigger)
+        try await trigger.addActionSet(set)
+        try await trigger.enable(true)
+    }
+
     // MARK: Zeitplan für die Zentrale
 
     /// Wie es um die Home-Zentrale steht, ohne die kein Zeitplan läuft.
@@ -559,4 +662,8 @@ final class AppleHome: NSObject, HMHomeManagerDelegate, HMAccessoryDelegate {
 private extension HMService {
     var isSwitchable: Bool { serviceType == HMServiceTypeOutlet || serviceType == HMServiceTypeSwitch }
     var isLight: Bool { serviceType == HMServiceTypeLightbulb }
+    /// Fernseher nach HomeKit: der Fernseh-Dienst, mit „Aktiv“ zum Ein- und Ausschalten.
+    var isTelevision: Bool {
+        serviceType == "000000D8-0000-1000-8000-0026BB765291" && characteristics.contains { $0.characteristicType == HMCharacteristicTypeActive }
+    }
 }

@@ -9,6 +9,9 @@ struct LightPlan: Sendable {
 
     var steps: [Step] = []
 
+    /// Birnen, die danach leuchten. Eine Stimmung gilt nur für Räume, in denen sie auch zu sehen ist.
+    var litBulbIDs: Set<String> { Set(steps.filter { !$0.commands.contains(.power(false)) }.map(\.bulb.id)) }
+
     func applied(to states: [String: BulbState]) -> [String: BulbState] {
         var result: [String: BulbState] = [:]
         for step in steps {
@@ -56,6 +59,13 @@ enum LightPlanner {
         var lamps = config.lamps(for: target)
         // Eine Steckdose, die sonst nicht mitschaltet, macht mit, wenn die Stimmung ausdrücklich etwas für sie vorsieht.
         lamps += config.allLamps(in: target).filter { lamp in !lamps.contains(lamp) && config.look(of: lamp, in: action) != nil }
+        // Filmabend und Essenszeit nehmen den Raum nebenan im selben offenen Zimmer mit.
+        var nextDoor: [Lamp] = []
+        if case .preset(let scene) = action, scene.reachesNextDoor, case .room(let roomID) = config.resolve(target),
+           let partner = config.partnerRoom(of: roomID) {
+            nextDoor = config.lamps(in: partner.id).filter { !config.isPlug($0) && !lamps.contains($0) }
+            lamps += nextDoor
+        }
         guard !lamps.isEmpty else { throw LightError.nothingFound }
 
         if action == .on || action == .off {
@@ -94,11 +104,31 @@ enum LightPlanner {
         var switchedOff: Set<UUID> = []
         if case .preset(let scene) = action {
             let plain = affected.filter { config.tuning(of: $0.id, in: scene) == nil }
-            for (lamp, look) in zip(plain, scene.looks(for: plain, in: config)) { looks[lamp.id] = look }
+            // Bei „Alle Lampen“ leuchtet Film nur im Wohnbereich und Essen nur im Essbereich, nebenan wird gedimmt,
+            // alles Weitere geht aus: Dort ist niemand.
+            let stage = config.resolve(target) == .all ? scene.stage(in: config) : nil
+            var main: [Lamp] = []
+            for lamp in plain {
+                if nextDoor.contains(lamp) {
+                    looks[lamp.id] = scene.companionLook(for: lamp, in: config) ?? .off
+                } else if let stage {
+                    if let roomID = lamp.roomID, stage.contains(where: { $0.id == roomID }) {
+                        main.append(lamp)
+                    } else if let roomID = lamp.roomID, stage.contains(where: { config.partnerRoom(of: $0.id)?.id == roomID }) {
+                        looks[lamp.id] = scene.companionLook(for: lamp, in: config) ?? .off
+                    } else {
+                        looks[lamp.id] = .off
+                    }
+                } else {
+                    main.append(lamp)
+                }
+            }
+            for (lamp, look) in zip(main, scene.looks(for: main, in: config)) { looks[lamp.id] = look }
             for lamp in affected {
                 guard let tuned = config.tuning(of: lamp.id, in: scene) else { continue }
                 if tuned.isOn { looks[lamp.id] = tuned.look } else { switchedOff.insert(lamp.id) }
             }
+            for (lampID, look) in looks where look.isOff { switchedOff.insert(lampID) }
         }
         let steps = affected.flatMap { lamp -> [LightPlan.Step] in
             if switchedOff.contains(lamp.id) { return config.bulbs(of: lamp).map { .init(bulb: $0, commands: [.power(false)]) } }
@@ -330,7 +360,7 @@ struct LightController: Sendable {
             plan.steps.removeAll { $0.bulb.isHomeKit }
             guard !plan.steps.isEmpty else { throw LightError.homeKitNeedsApp }
         }
-        store.noteMood(action, for: target, bulbIDs: Set(plan.steps.map(\.bulb.id)), config: config)
+        store.noteMood(action, for: target, bulbIDs: plan.litBulbIDs, config: config)
         #if LUMI_APP
         // Wer selbst schaltet, hat Vorrang vor Einschlafen und Aufwachen.
         let bulbIDs = Set(plan.steps.map(\.bulb.id))

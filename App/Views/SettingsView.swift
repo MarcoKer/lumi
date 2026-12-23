@@ -22,6 +22,7 @@ struct SettingsView: View {
 
                 SiriSection()
                 HomeScenesSection()
+                HomeAutomationsSection()
                 WakeUpSection()
                 CoffeeSection()
                 PersonalSection()
@@ -171,15 +172,24 @@ private struct TrialRow: View {
             if let end = WakeUpScheduler.trialEnd {
                 // Der Verlauf dauert 120 Sekunden, danach bleiben 10 Sekunden Reserve.
                 let start = end.addingTimeInterval(-130), finish = end.addingTimeInterval(-10)
-                VStack(alignment: .leading, spacing: 4) {
-                    if context.date < start {
-                        Label("Probelauf beginnt in \(Int(start.timeIntervalSince(context.date).rounded(.up))) Sekunden", systemImage: "sunrise")
-                    } else {
-                        Label("Probelauf läuft, noch \(Self.remaining(finish.timeIntervalSince(context.date)))", systemImage: "sunrise.fill")
+                Button {
+                    taps += 1
+                    model.cancelTrialWakeUp()
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if context.date < start {
+                            Label("Probelauf beginnt in \(Int(start.timeIntervalSince(context.date).rounded(.up))) Sekunden", systemImage: "sunrise")
+                        } else {
+                            Label("Probelauf läuft, noch \(Self.remaining(finish.timeIntervalSince(context.date)))", systemImage: "sunrise.fill")
+                        }
+                        if let note = model.trialNote { Text(note).font(.footnote) }
+                        Text("Tippen zum Abbrechen").font(.footnote).foregroundStyle(.secondary)
                     }
-                    if let note = model.trialNote { Text(note).font(.footnote) }
+                    .foregroundStyle(.orange)
+                    .contentShape(.rect)
                 }
-                .foregroundStyle(.orange)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Probelauf abbrechen")
             } else {
                 Button("Probelauf: in 10 Sekunden, 2 Minuten lang") {
                     taps += 1
@@ -321,6 +331,22 @@ private struct RoomEditor: View {
                                 Text("Jetzt in \(other.name)").font(.caption).foregroundStyle(.secondary)
                             }
                         }
+                    }
+                }
+                let others = model.config.rooms.filter { $0.id != room.id }
+                if !others.isEmpty {
+                    Section {
+                        Picker("Im selben Zimmer wie", selection: Binding(
+                            get: { room.sharesSpaceWith ?? model.config.partnerRoom(of: room.id)?.id },
+                            set: { room.sharesSpaceWith = $0 }
+                        )) {
+                            Text("Kein anderer Raum").tag(UUID?.none)
+                            ForEach(others) { Text($0.name).tag(UUID?.some($0.id)) }
+                        }
+                    } header: {
+                        Text("Offener Raum")
+                    } footer: {
+                        Text("Für Ess- und Wohnbereich in einem Zimmer. Beim Filmabend geht das Licht nebenan aus, bei Essenszeit bleibt die Decke nebenan dunkel und die übrigen Lampen dort glimmen warm.")
                     }
                 }
             }

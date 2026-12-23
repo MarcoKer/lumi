@@ -12,11 +12,13 @@
 		08463877374B771244A9506B /* WakeUp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12C5B775C0588943C64C5F1 /* WakeUp.swift */; };
 		087F05EE4298577BF4B1A555 /* SceneDecor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41105C272F066DDEE44CB120 /* SceneDecor.swift */; };
 		0C62427287C612DF4BC26703 /* LightController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47854135B19CE48C1FE97E62 /* LightController.swift */; };
+		0D94C7CB6A85C81C968DC57B /* HomeAutomations.swift in Sources */ = {isa = PBXBuildFile; fileRef = 009E21A3B0171D9F66962F73 /* HomeAutomations.swift */; };
 		0FA8084591A229C7F13D5B1C /* GoveeLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CF0E19A3D153292A7D86F55 /* GoveeLog.swift */; };
 		0FEABD3B531AF95F1EDDD6E2 /* LightAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4F137FE9B29D1F63CD91FE2 /* LightAction.swift */; };
 		122673241611173DB5B72790 /* FadeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65844C59EE7E2AF929BB69E1 /* FadeTests.swift */; };
 		151B168BF6E43A6D36FE4FAF /* SceneRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 127D6C95A1F8DBC12E57D256 /* SceneRow.swift */; };
 		15C327E7DCA464D5D72719B4 /* ClockLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3D063FA752E8304D6883C36 /* ClockLink.swift */; };
+		15DE2873DF3063B53C14DA73 /* HomeAutomations.swift in Sources */ = {isa = PBXBuildFile; fileRef = 009E21A3B0171D9F66962F73 /* HomeAutomations.swift */; };
 		1748571B4F24BBC9106BC62C /* HomeKitLight.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1D5E8ADF74030ECD9F83DC /* HomeKitLight.swift */; };
 		186C3FB2BA04945F8A6085CF /* Controls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D842FFA4629877076D05C47 /* Controls.swift */; };
 		1FA34764A10D57DC77A570DC /* DebugCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23BC34C7DC6896B067450116 /* DebugCommands.swift */; };
@@ -101,7 +103,9 @@
 		C83CB5C26AE59E625292E42A /* ColorMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4184D1C0118A25CDE9A1965D /* ColorMath.swift */; };
 		C9F7A12C6362404C37250187 /* BackgroundUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58C28D7351BF8B8DA3D0AC5F /* BackgroundUpload.swift */; };
 		CA4B9A9032C8F374BDACF42B /* LightAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4F137FE9B29D1F63CD91FE2 /* LightAction.swift */; };
+		CAD5FFD301E76614A098006D /* HomeAutomations.swift in Sources */ = {isa = PBXBuildFile; fileRef = 009E21A3B0171D9F66962F73 /* HomeAutomations.swift */; };
 		CAE3A94DCCD5C4A4CFB87C66 /* SceneMood.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60E4E5CBB3EBF5E0A0BBF7BF /* SceneMood.swift */; };
+		CDE0D6D3886E47E1D90349DE /* HomeAutomationsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F8EDD5EB2B09DC34A93772F /* HomeAutomationsSection.swift */; };
 		CDF45F06C4BF980B5A5F91C3 /* SleepTimer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05874C1E1AC3445F8FFA1BD6 /* SleepTimer.swift */; };
 		CE479D845976B415BFF601C5 /* WatchDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E732574D395995B62262DE8 /* WatchDetailView.swift */; };
 		CF4148BB177025CE26CA55EB /* Scenes.swift in Sources */ = {isa = PBXBuildFile; fileRef = AED0753B4CBB21D6AB0F263D /* Scenes.swift */; };
@@ -180,6 +184,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		009E21A3B0171D9F66962F73 /* HomeAutomations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeAutomations.swift; sourceTree = "<group>"; };
 		04F661455708096AA70C32EF /* SpeechHelp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechHelp.swift; sourceTree = "<group>"; };
 		05874C1E1AC3445F8FFA1BD6 /* SleepTimer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepTimer.swift; sourceTree = "<group>"; };
 		0BDE57E35CD1DF3179D78104 /* LumiWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = LumiWidgets.entitlements; sourceTree = "<group>"; };
@@ -199,6 +204,7 @@
 		383831B093942BB0A9112063 /* LightDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LightDetailView.swift; sourceTree = "<group>"; };
 		3CF0E19A3D153292A7D86F55 /* GoveeLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoveeLog.swift; sourceTree = "<group>"; };
 		3F28A329CD3898F43CBA7903 /* LightStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LightStyle.swift; sourceTree = "<group>"; };
+		3F8EDD5EB2B09DC34A93772F /* HomeAutomationsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeAutomationsSection.swift; sourceTree = "<group>"; };
 		41105C272F066DDEE44CB120 /* SceneDecor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDecor.swift; sourceTree = "<group>"; };
 		4184D1C0118A25CDE9A1965D /* ColorMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorMath.swift; sourceTree = "<group>"; };
 		41D8C8D86AD4A11C6B70CC1C /* WatchSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchSync.swift; sourceTree = "<group>"; };
@@ -317,6 +323,7 @@
 				6C422C0952C473A4BD65E31F /* GoveeLAN.swift */,
 				3CF0E19A3D153292A7D86F55 /* GoveeLog.swift */,
 				EC900FBEB442A64075EDF45D /* HeartPulse.swift */,
+				009E21A3B0171D9F66962F73 /* HomeAutomations.swift */,
 				AB1D5E8ADF74030ECD9F83DC /* HomeKitLight.swift */,
 				84406AD343D442F10074C5FA /* HomeScenes.swift */,
 				FCD5DE7EC547DFA4701BEFD6 /* HomeStore.swift */,
@@ -346,6 +353,7 @@
 				855B721DF25100366204928A /* ClockLinkHelp.swift */,
 				D5E6394FDBD1F475E85885A4 /* CoffeeSection.swift */,
 				1D842FFA4629877076D05C47 /* Controls.swift */,
+				3F8EDD5EB2B09DC34A93772F /* HomeAutomationsSection.swift */,
 				7DB018BA86441BD0B99906EB /* HomeLightViews.swift */,
 				7F71F593C9E2C9E3BBFBF382 /* HomeView.swift */,
 				383831B093942BB0A9112063 /* LightDetailView.swift */,
@@ -563,6 +571,8 @@
 				A8FA1237547A38E782A858A3 /* GoveeLAN.swift in Sources */,
 				6BBB72030BBA9002D8058CD0 /* GoveeLog.swift in Sources */,
 				50C824E25031B7B1EA5E0E9E /* HeartPulse.swift in Sources */,
+				CAD5FFD301E76614A098006D /* HomeAutomations.swift in Sources */,
+				CDE0D6D3886E47E1D90349DE /* HomeAutomationsSection.swift in Sources */,
 				5E6F6BBBA48F1F886081A4A2 /* HomeKitLight.swift in Sources */,
 				A07099F06B58C791CECF0183 /* HomeLightViews.swift in Sources */,
 				4CB1C110CA07777F8044898A /* HomeScenes.swift in Sources */,
@@ -614,6 +624,7 @@
 				EA9907A0A61C5B99172F7ADC /* GoveeLAN.swift in Sources */,
 				68A711303149867E4EA50EFD /* GoveeLog.swift in Sources */,
 				2DBC5210865D1094EB8E3622 /* HeartPulse.swift in Sources */,
+				0D94C7CB6A85C81C968DC57B /* HomeAutomations.swift in Sources */,
 				00C5953BFF87A137BAC465C2 /* HomeKitLight.swift in Sources */,
 				D762C94C1001A21DBA1897E6 /* HomeScenes.swift in Sources */,
 				9A93966EB32045B3DEEB916E /* HomeStore.swift in Sources */,
@@ -649,6 +660,7 @@
 				FEFEBEC34B6848FA24402E19 /* GoveeLAN.swift in Sources */,
 				0FA8084591A229C7F13D5B1C /* GoveeLog.swift in Sources */,
 				EAAB957EDEAFA10B43A4A783 /* HeartPulse.swift in Sources */,
+				15DE2873DF3063B53C14DA73 /* HomeAutomations.swift in Sources */,
 				1748571B4F24BBC9106BC62C /* HomeKitLight.swift in Sources */,
 				B380774688A3FCB08151D59F /* HomeScenes.swift in Sources */,
 				6EC7352417066D6BFED7F735 /* HomeStore.swift in Sources */,

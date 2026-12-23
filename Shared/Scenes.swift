@@ -2,17 +2,22 @@ import Foundation
 
 /// Fertige Lichtstimmungen, die beliebtesten zuerst. Mehrere Lampen im Raum bekommen reihum verschiedene Farben.
 enum PresetScene: String, CaseIterable, Codable, Hashable, Sendable {
-    case daily, cozy, film, read, focus, romance, sunset, night
+    case daily, cozy, film, dinner, read, focus, romance, sunset, night
 
     struct Look: Hashable, Sendable {
         var tone: BulbCommand
         var brightness: Int
+        /// Die Lampe bleibt bei dieser Stimmung aus, etwa die Deckenlampe beim Film.
+        var isOff = false
+
+        static let off = Look(tone: .power(false), brightness: 0, isOff: true)
     }
 
     var title: String {
         switch self {
         case .daily: "Alltag"
         case .film: "Filmabend"
+        case .dinner: "Essenszeit"
         case .cozy: "Gemütlich"
         case .read: "Lesen"
         case .romance: "Romantisch"
@@ -26,6 +31,7 @@ enum PresetScene: String, CaseIterable, Codable, Hashable, Sendable {
         switch self {
         case .daily: "house.fill"
         case .film: "popcorn.fill"
+        case .dinner: "fork.knife"
         case .cozy: "cup.and.saucer.fill"
         case .read: "book.fill"
         case .romance: "heart.fill"
@@ -36,10 +42,14 @@ enum PresetScene: String, CaseIterable, Codable, Hashable, Sendable {
     }
 
     /// Lesen, Konzentriert und Gemütlich richten sich nach den Werten von Philips Hue (2900, 4300 und 2240 Kelvin).
+    /// Filmabend: gedimmtes Bernstein und Rotorange außerhalb des Blickfelds, kein Blau; dunkel adaptierte Augen vertragen
+    /// warmes Licht am besten, und Rot stört die Nachtsicht am wenigsten. Essenszeit: warmes Weiß von 2700 K, kräftig genug
+    /// für den Tisch, Essen sieht darunter am besten aus.
     private var looks: [Look] {
         switch self {
         case .daily: [.init(tone: .kelvin(2700), brightness: 70)]
-        case .film: [.init(tone: .rgb(0x5B2BFF), brightness: 25), .init(tone: .kelvin(2700), brightness: 12)]
+        case .film: [.init(tone: .rgb(0xFF7A1A), brightness: 20), .init(tone: .rgb(0xFF3B14), brightness: 12)]
+        case .dinner: [.init(tone: .kelvin(2700), brightness: 70)]
         // Sehr warmes, gedimmtes Weiß. Birnen, die nur bis 2700 K reichen, nehmen ihren wärmsten Ton.
         case .cozy: [.init(tone: .kelvin(2300), brightness: 35), .init(tone: .rgb(0xFF8A3C), brightness: 30)]
         case .romance: [.init(tone: .rgb(0xFF2E6E), brightness: 30), .init(tone: .rgb(0xFF6A3D), brightness: 22)]
@@ -56,11 +66,36 @@ enum PresetScene: String, CaseIterable, Codable, Hashable, Sendable {
     private var ceilingLook: Look? {
         switch self {
         case .cozy: looks[0]
-        // Kaum Licht und nicht bunt, sonst verfälscht es das Bild.
-        case .film: .init(tone: .kelvin(2200), brightness: 8)
+        // Beim Film bleibt die Decke dunkel, das Licht kommt nur von den Lampen am Rand.
+        case .film: .off
         case .night: .init(tone: .rgb(0xFF5A14), brightness: 2)
         default: nil
         }
+    }
+
+    /// Stimmungen, die einen Raum nebenan im selben offenen Zimmer mitnehmen.
+    var reachesNextDoor: Bool { self == .film || self == .dinner }
+
+    /// Was eine Lampe nebenan im selben offenen Zimmer macht: Beim Film geht der Essbereich aus, beim Essen bleibt die
+    /// Decke im Wohnbereich dunkel und die übrigen Lampen dort glimmen warm.
+    func companionLook(for lamp: Lamp, in config: HomeConfig) -> Look? {
+        switch self {
+        case .film: .off
+        case .dinner: config.isCeilingLight(lamp) ? .off : .init(tone: .kelvin(2700), brightness: 15)
+        default: nil
+        }
+    }
+
+    /// Räume, in denen diese Stimmung bei „Alle Lampen“ überhaupt leuchtet: Film nur im Wohnbereich, Essen nur im
+    /// Essbereich. Alles andere geht aus, denn niemand ist dort. `nil`: überall.
+    func stage(in config: HomeConfig) -> [Room]? {
+        let rooms: [Room]
+        switch self {
+        case .film: rooms = config.rooms.filter(config.isLivingRoom)
+        case .dinner: rooms = config.rooms.filter(config.isDiningRoom)
+        default: return nil
+        }
+        return rooms.isEmpty ? nil : rooms
     }
 
     /// Das passende Licht für jede Lampe, in derselben Reihenfolge.
@@ -88,6 +123,7 @@ enum PresetScene: String, CaseIterable, Codable, Hashable, Sendable {
         switch self {
         case .daily: ["normal", "Standard"]
         case .film: ["Film", "Kino"]
+        case .dinner: ["Essen", "Abendessen", "Dinner"]
         case .read: ["Leselicht"]
         case .romance: ["Romantik"]
         case .focus: ["Konzentration", "Arbeiten"]
@@ -135,6 +171,7 @@ struct LampLook: Codable, Hashable, Sendable {
 
     init(_ look: PresetScene.Look) {
         switch look.tone {
+        case _ where look.isOff: self.init(isOn: false)
         case .rgb(let value): self.init(brightness: look.brightness, rgb: value)
         case .kelvin(let value): self.init(brightness: look.brightness, kelvin: value)
         default: self.init(brightness: look.brightness)
