@@ -167,9 +167,9 @@ enum WidgetData {
         return RoomEntity.available(in: config).map { RoomTile(room: $0, config: config, states: states) }
     }
 
-    /// So oft, wie iOS es erlaubt: Das Budget sind rund 40 bis 70 Aktualisierungen am Tag, iOS streckt den Abstand bei
-    /// Bedarf selbst. Eine Abfrage kostet ein paar Kilobyte, der Akku merkt davon nichts.
-    static var nextRefresh: Date { .now.addingTimeInterval(15 * 60) }
+    /// So oft, wie iOS es erlaubt: Das Budget sind rund 40 bis 70 Aktualisierungen am Tag, oft angeschaute Widgets
+    /// bekommen mehr, und iOS streckt den Abstand bei Bedarf selbst. Eine Abfrage kostet ein paar Kilobyte.
+    static var nextRefresh: Date { .now.addingTimeInterval(10 * 60) }
 }
 
 // MARK: - Widget mit allen Räumen
