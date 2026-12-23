@@ -36,7 +36,7 @@ enum BackgroundUpload {
             request.httpBody = nil
             let task = session.uploadTask(with: request, fromFile: file)
             task.earliestBeginDate = start.addingTimeInterval(delay)
-            task.taskDescription = "\(label)#\(step.bulb.id)"
+            task.taskDescription = "\(label)#\(step.bulb.id)#\(step.command.logName)"
             task.resume()
         }
     }
@@ -50,7 +50,29 @@ enum BackgroundUpload {
 extension URLSessionTask {
     /// Name des Verlaufs, zu dem der Auftrag gehört.
     var fadeLabel: String { taskDescription?.components(separatedBy: "#").first ?? "" }
-    var fadeBulbID: String? { taskDescription.flatMap { $0.contains("#") ? $0.components(separatedBy: "#").last : nil } }
+    var fadeBulbID: String? {
+        guard let parts = taskDescription?.components(separatedBy: "#"), parts.count >= 2 else { return nil }
+        return parts[1]
+    }
+    /// Der Befehl, kurz, fürs Protokoll.
+    var fadeCommand: String? {
+        guard let parts = taskDescription?.components(separatedBy: "#"), parts.count >= 3 else { return nil }
+        return parts[2]
+    }
+}
+
+extension BulbCommand {
+    /// Kurzform fürs Protokoll, etwa „an“, „hell 5“, „farbe 040404“, „abschnitt 0-2 FFA657“.
+    var logName: String {
+        switch self {
+        case .power(let on): on ? "an" : "aus"
+        case .brightness(let value): "hell \(value)"
+        case .rgb(let value): String(format: "farbe %06X", value)
+        case .kelvin(let value): "weiss \(value)"
+        case .effect(let effect): "effekt \(effect.name)"
+        case .segments(let indices, let rgb): String(format: "abschnitt %@ %06X", indices.map(String.init).joined(separator: ","), rgb)
+        }
+    }
 }
 
 /// Schreibt ins Protokoll, wann iOS die vorbereiteten Befehle wirklich abschickt und was Govee antwortet.
@@ -82,7 +104,7 @@ final class BackgroundUploadLog: NSObject, URLSessionDataDelegate, @unchecked Se
         let isFine = error == nil && status == 200 && answer.code == 200
         // Ein Verlauf sind einige hundert Aufträge: Erfolge nur als Stichprobe, Fehler immer, Probeläufe ganz.
         guard !isFine || count == 1 || count % 25 == 0 || label.hasPrefix("trial-") else { return }
-        var text = "Hintergrund \(label.isEmpty ? "?" : label), Auftrag \(count), Birne \(task.fadeBulbID ?? "?"): "
+        var text = "Hintergrund \(label.isEmpty ? "?" : label), Auftrag \(count), Birne \(task.fadeBulbID ?? "?"), \(task.fadeCommand ?? "?"): "
         if let error {
             text += "Fehler: \(error.localizedDescription)"
         } else {

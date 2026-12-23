@@ -84,7 +84,10 @@ struct FadeTests {
         func start(_ bulb: Bulb) throws -> TimeInterval { try #require(steps.filter { $0.bulb.id == bulb.id }.map(\.delay).min()) }
         #expect(try start(floorLamp) < 1)
         let starts = try fixture.map(start)
-        #expect(zip(starts, [720.0, 880, 1040]).allSatisfy { abs($0 - $1) < 1 }, "\(starts)")
+        #expect(zip(starts, [840.0, 960, 1080]).allSatisfy { abs($0 - $1) < 1 }, "\(starts)")
+        // Die Stehlampe ist bis dahin fertig gefüllt.
+        let lastFill = try #require(steps.filter { $0.bulb.id == floorLamp.id }.map(\.delay).max())
+        #expect(abs(lastFill - 840) < 1, "\(lastFill)")
         // Alle enden zur Weckzeit bei der Zielhelligkeit.
         for bulb in fixture {
             let curve = Curve(steps.filter { $0.bulb.id == bulb.id })
@@ -103,35 +106,33 @@ struct FadeTests {
         func colored(_ steps: [FadeStep], _ rgb: Int) -> [[Int]] {
             steps.compactMap { if case .segments(let s, let color) = $0.command, color == rgb { s } else { nil } }
         }
-        // Erst an mit 1 Prozent, dann Warmgelb für alles (Farbmodus), dann Fast-Schwarz für alles (zweimal),
-        // dann die Zielhelligkeit: so geht die Lampe dunkel los.
-        #expect(steps.first?.command == .brightness(1) && steps.first?.delay == 0)
+        // Erst aus, dann aus dem Aus heraus das dunkle Grau für alles (dreimal), dann die Zielhelligkeit:
+        // so geht die Lampe dunkel an, ohne hellen Anfang.
+        #expect(steps.first?.command == .power(false) && steps.first?.delay == 0)
         let wholeColors = steps.filter { if case .rgb = $0.command { true } else { false } }
-        #expect(wholeColors.map(\.command) == [.rgb(Fade.warmYellow), .rgb(Fade.nearBlack), .rgb(Fade.nearBlack)])
-        let peak = try #require(steps.first { $0.command == .brightness(10) })
-        #expect(zip(wholeColors, wholeColors.dropFirst()).allSatisfy { $1.delay - $0.delay >= 4 } && wholeColors.last!.delay < peak.delay)
-        #expect(!steps.contains { $0.command == .power(true) }, "An schaltet die alte Farbe voll hell")
-        // Dunkel auch je Abschnitt, in Dreiergruppen: sieben auf einmal nimmt die Lampe nicht an.
-        #expect(colored(steps, Fade.nearBlack) == [[0, 1, 2], [3, 4, 5], [6], [0, 1, 2], [3, 4, 5], [6]])
-        #expect(steps.filter { if case .segments(_, Fade.nearBlack) = $0.command { true } else { false } }.allSatisfy { $0.delay > wholeColors.last!.delay && $0.delay < peak.delay })
-        // Kein Weißton für die ganze Lampe, der würde die Abschnitte gleichschalten.
+        #expect(wholeColors.map(\.command) == [.rgb(Fade.dusk), .rgb(Fade.dusk), .rgb(Fade.dusk)])
+        #expect(wholeColors.first?.delay == 4)
+        let dim = try #require(steps.first { $0.command == .brightness(1) })
+        #expect(zip(wholeColors, wholeColors.dropFirst()).allSatisfy { $1.delay - $0.delay >= 3 } && dim.delay - wholeColors.last!.delay >= 6)
+        #expect(!steps.contains { $0.command == .power(true) }, "An holte die alte Farbe voll hell")
         #expect(!steps.contains { if case .kelvin = $0.command { true } else { false } })
-        // Von unten nach oben, je Abschnitt drei Stufen bis zum vollen Gelb, gleichmäßig verteilt, am Ende alle.
-        let shades = Fade.shades(long: true)
-        let fills = steps.filter { if case .segments(_, let c) = $0.command, c != Fade.nearBlack { true } else { false } }
-        #expect(fills.count == 21)
-        let order = fills.compactMap { if case .segments(let s, let c) = $0.command { (s[0], c) } else { nil } }
-        #expect(order.map(\.0) == (0..<7).flatMap { [$0, $0, $0] })
-        #expect(order.map(\.1) == (0..<7).flatMap { _ in shades })
-        #expect(fills.last?.delay == 1200)
+        #expect(colored(steps, Fade.nearBlack).isEmpty, "Das Grau für alles reicht, auch für die Spitze")
+        // Von unten nach oben, jeder Abschnitt direkt in seinem Gelb, gleichmäßig verteilt, am Ende alle.
+        let fills = steps.filter { if case .segments = $0.command { true } else { false } }
+        #expect(colored(fills, Fade.warmYellow).map { $0[0] } == Array(0..<7))
+        #expect(fills.count == 7 && fills.last?.delay == 1200)
         let gaps = zip(fills, fills.dropFirst()).map { $1.delay - $0.delay }
         #expect(gaps.allSatisfy { abs($0 - gaps[0]) < 1 && $0 >= 24 }, "\(gaps)")
-        // Kurzer Probelauf: zwei Stufen je Abschnitt, am Ende trotzdem alles an.
+        #expect(fills.first!.delay > dim.delay)
+        // Die Gesamthelligkeit steigt mit den Abschnitten bis zur Zielhelligkeit, kurz vor dem jeweiligen Abschnitt.
+        let levels = steps.sorted { $0.delay < $1.delay }.compactMap { if case .brightness(let v) = $0.command { v } else { nil } }
+        #expect(levels.first == 1 && levels.last == 10 && levels == levels.sorted() && levels.count <= 8)
+        // Kurzer Probelauf: dieselben Schritte, enger.
         let trial = Fade.sunrise(for: [lamp], duration: 120)
-        let trialFills = trial.filter { if case .segments(_, let c) = $0.command, c != Fade.nearBlack { true } else { false } }
-        #expect(trialFills.count == 14 && trialFills.last?.delay == 120)
+        let trialFills = trial.filter { if case .segments = $0.command { true } else { false } }
+        #expect(trialFills.count == 7 && trialFills.last?.delay == 120)
         #expect(zip(trialFills, trialFills.dropFirst()).allSatisfy { $1.delay - $0.delay >= 2 })
-        #expect(trial.filter { $0.bulb.id == lamp.id }.count <= 31, "\(trial.count) Befehle")
+        #expect(trial.filter { $0.bulb.id == lamp.id }.count <= 20, "\(trial.count) Befehle")
         #expect(Fade.allSegmentsOn(lamp).count == 1)
         // Die eingetragene Zahl der Abschnitte schlägt die Angabe von Govee.
         var config = DemoBackend.config()
